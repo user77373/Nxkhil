@@ -1,1 +1,1 @@
-worker: python main3.py
+web: python3 web_app.py
