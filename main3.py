@@ -4775,23 +4775,13 @@ async def main():
     print_colored("==========================================", Colors.CYAN)
     loop = asyncio.get_running_loop()
 
-    async def _ask(prompt: str, env: str = "") -> str:
-        # Railway / server: read from env var if set, and never crash when there is no keyboard (stdin)
-        if env and os.environ.get(env, "").strip():
-            print_info(f"{prompt}{os.environ[env].strip()}  (from {env})")
-            return os.environ[env].strip()
-        if not sys.stdin or not sys.stdin.isatty():
-            print_info(f"{prompt}(no input on server, using default)")
-            return ""
-        try:
-            return (await loop.run_in_executor(None, input, prompt)).strip()
-        except EOFError:
-            return ""
+    async def _ask(prompt: str) -> str:
+        return (await loop.run_in_executor(None, input, prompt)).strip()
 
     print_info("Select Region:")
     print_info("  1) Bangladesh (BD)")
     print_info("  2) India (IND)")
-    _reg_choice = (await _ask("Enter choice (1/2) [1]: ", "BOT_REGION")).lower()
+    _reg_choice = (await _ask("Enter choice (1/2) [1]: ")).lower()
     if _reg_choice.startswith("2") or "ind" in _reg_choice:
         _region = "IND"
         print_success("[REGION] India (IND) selected")
