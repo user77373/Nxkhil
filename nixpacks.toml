@@ -3,7 +3,7 @@ nixPkgs = ["python312", "python312Packages.pip"]
 
 [phases.install]
 cmds = [
-  "python3 -m pip install --break-system-packages -r requirements.txt",
+  "pip install --break-system-packages -r requirements.txt",
 ]
 
 [start]
