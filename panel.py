@@ -596,10 +596,12 @@ async def handle_state(request):
     bal = get_wallet(u["id"])
     launches = STATE.list_launches(u["id"])
     running = [l for l in launches if l["status"] == "running"]
+    price = float(get_setting("launch_price", "10") or 10)
     return web.json_response({
         "ok": True,
         "user": u,
         "balance": bal,
+        "launch_price": price,
         "launches": launches,
         "running_count": len(running),
         "server_time": now_str(),
