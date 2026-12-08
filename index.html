@@ -1,0 +1,1483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Midxpar Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-deep: #0f0f10;
+      --bg-page: #141415;
+      --bg-card: #19191b;
+      --bg-raised: #232325;
+      --hairline: rgba(237, 237, 237, 0.08);
+      --hairline-strong: rgba(237, 237, 237, 0.14);
+      --text-primary: #ededed;
+      --text-secondary: #a1a1a6;
+      --text-muted: #85858b;
+      --accent: #e5933a;
+      --positive: #4cc38a;
+      --negative: #e5484d;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 20px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 240px;
+      flex-shrink: 0;
+      background: var(--bg-deep);
+      border-right: 1px solid var(--hairline);
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      height: 32px;
+    }
+
+    .brand-name {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .dot.online { background: var(--positive); }
+    .dot.offline { background: var(--negative); }
+
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 0 8px;
+      margin-bottom: 4px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 400;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+
+    .nav-item:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .nav-item.active {
+      color: var(--text-primary);
+      font-weight: 500;
+      background: var(--bg-raised);
+      border-color: var(--hairline);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .nav-item svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 12px 8px 0;
+      border-top: 1px solid var(--hairline);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Main content */
+    .main {
+      flex: 1;
+      min-width: 0;
+      padding: 24px 32px 48px;
+      max-width: 1280px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 40px;
+      margin-bottom: 24px;
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: 24px;
+      line-height: 32px;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+    }
+
+    .topbar-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Stats row */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stat-label {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .stat-value {
+      font-size: 28px;
+      line-height: 32px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .stat-sub {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Panels */
+    .section { display: none; }
+    .section.active { display: block; }
+
+    .grid-two {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .card-meta {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Forms & Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .input, .select {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--bg-raised);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 140ms var(--ease);
+    }
+
+    .input:focus, .select:focus {
+      border-color: var(--accent);
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      height: 36px;
+      padding: 0 16px;
+      border-radius: 8px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--bg-raised);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease), transform 100ms var(--ease);
+    }
+
+    .btn:hover { background: #2c2c2f; }
+    .btn:active { transform: scale(0.985); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--text-primary);
+      color: var(--bg-page);
+      border-color: transparent;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+    .btn-primary:hover { background: #dcdcdc; }
+
+    .btn-danger {
+      color: var(--negative);
+      border-color: rgba(229, 72, 77, 0.28);
+    }
+    .btn-danger:hover { background: rgba(229, 72, 77, 0.1); }
+
+    .btn-sm {
+      height: 32px;
+      padding: 0 12px;
+      font-size: 12px;
+    }
+
+    /* Table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--hairline);
+      white-space: nowrap;
+    }
+
+    th {
+      color: var(--text-muted);
+      font-weight: 400;
+      font-size: 12px;
+      background: var(--bg-deep);
+    }
+
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
+
+    .mono { font-family: var(--font-mono); font-size: 12px; }
+    .muted { color: var(--text-muted); }
+
+    /* Terminal log box */
+    .log-box {
+      background: var(--bg-deep);
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--text-secondary);
+      max-height: 460px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-line-ok { color: var(--positive); }
+    .log-line-err { color: var(--negative); }
+    .log-line-accent { color: var(--accent); }
+
+    .guild-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .guild-card {
+      background: var(--bg-card);
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 16px 20px;
+      cursor: pointer;
+      text-align: left;
+      color: inherit;
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+    }
+
+    .guild-card:hover {
+      border-color: var(--hairline-strong);
+      background: #1d1d20;
+    }
+
+    .guild-card.selected {
+      border-color: var(--accent);
+      background: var(--bg-raised);
+    }
+
+    .guild-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .guild-id {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .guild-glory {
+      font-size: 24px;
+      line-height: 28px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .guild-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .detail-item {
+      background: var(--bg-deep);
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .detail-label {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .detail-val {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .guild-card-check {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .toast {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline-strong);
+      color: var(--text-primary);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(6px);
+      pointer-events: none;
+      transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 960px) {
+      .shell { flex-direction: column; }
+      .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--hairline); padding: 16px; gap: 12px; }
+      .nav-group { flex-direction: row; flex-wrap: wrap; }
+      .sidebar-footer { display: none; }
+      .main { padding: 20px 16px; }
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-two { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-name">Midxpar</span>
+        <span class="status-pill">
+          <span id="sidebar-dot" class="dot"></span>
+          <span id="sidebar-status">checking</span>
+        </span>
+      </div>
+
+      <nav class="nav-group" aria-label="Primary">
+        <span class="nav-label">Workspace</span>
+        <button class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          Overview
+        </button>
+        <button class="nav-item" data-tab="guilds">
+          <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          Launched guilds
+        </button>
+        <button class="nav-item" data-tab="accounts">
+          <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Guest accounts
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Live logs
+        </button>
+        <button class="nav-item" data-tab="timer">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M12 2v3"/></svg>
+          Timer
+        </button>
+        <button class="nav-item" data-tab="api">
+          <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          API
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div>PM2: <span id="sb-pm2-id">-</span></div>
+        <div>CPU: <span id="sb-cpu">0%</span> · RAM: <span id="sb-ram">0 MB</span></div>
+        <div>Devices: <span id="sb-devices">0</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <h1 id="page-title" class="page-title">Overview</h1>
+        <div class="topbar-meta">
+          <select id="guild-scope" class="select" style="height: 32px;">
+            <option value="__all__">All guilds</option>
+          </select>
+          <span id="uptime-label">Uptime 0s</span>
+          <button class="btn btn-sm" id="btn-refresh">Refresh</button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">Glory count</span>
+          <span class="stat-value" id="stat-glory">0</span>
+          <span class="stat-sub" id="stat-glory-time">Updated -</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Bot status</span>
+          <span class="stat-value" id="stat-status">-</span>
+          <span class="stat-sub" id="stat-pid">PID -</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Accounts</span>
+          <span class="stat-value" id="stat-accounts">0</span>
+          <span class="stat-sub" id="stat-clan">0 clan requests</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Cached tokens</span>
+          <span class="stat-value" id="stat-tokens">0</span>
+          <span class="stat-sub" id="stat-restarts">0 restarts</span>
+        </div>
+      </div>
+
+      <!-- Overview -->
+      <section id="tab-overview" class="section active">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Active token cache</h2>
+            <span class="card-meta" id="tokens-meta">0 sessions</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>UID</th>
+                  <th>Nickname</th>
+                  <th>Region</th>
+                  <th>Level</th>
+                  <th>EXP</th>
+                  <th>Account ID</th>
+                </tr>
+              </thead>
+              <tbody id="tokens-tbody">
+                <tr><td colspan="6" class="muted">Loading</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Recent output</h2>
+            <span class="card-meta">Last 20 lines</span>
+          </div>
+          <div id="overview-logs" class="log-box">Loading logs...</div>
+        </div>
+      </section>
+
+      <!-- Launched guilds -->
+      <section id="tab-guilds" class="section">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Launch guild squad</h2>
+            <span class="card-meta">Runs in background without affecting existing guilds</span>
+          </div>
+          <div class="btn-row">
+            <select id="launch-region" class="select" style="width: 180px;">
+              <option value="IND" selected>India (IND)</option>
+              <option value="BD">Bangladesh (BD)</option>
+            </select>
+            <input id="launch-guild" class="input mono" type="text" placeholder="Guild UID (e.g. 3048199292)" style="width: 220px;" />
+            <button class="btn btn-primary" id="btn-launch-guild">Launch guild</button>
+          </div>
+        </div>
+
+        <div class="card" style="padding: 12px 20px;">
+          <div class="btn-row" style="justify-content: space-between;">
+            <div class="btn-row">
+              <button class="btn btn-sm" id="btn-select-all">Select all</button>
+              <button class="btn btn-sm" id="btn-clear-sel">Clear selection</button>
+              <span class="card-meta" id="sel-count-meta">0 selected</span>
+            </div>
+            <button class="btn btn-sm btn-danger" id="btn-delete-selected" disabled>Delete selected</button>
+          </div>
+        </div>
+
+        <div id="guild-cards" class="guild-grid">
+          <div class="card muted">No launched guilds found.</div>
+        </div>
+
+        <div id="guild-detail-card" class="card" style="display: none;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="gd-title">Guild details</h2>
+              <span class="card-meta" id="gd-subtitle">-</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-primary" id="gd-reuse-btn">Restart</button>
+              <button class="btn btn-sm" id="gd-stop-btn">Stop</button>
+              <button class="btn btn-sm btn-danger" id="gd-delete-btn">Delete</button>
+            </div>
+          </div>
+
+          <div class="detail-grid">
+            <div class="detail-item">
+              <span class="detail-label">Total glory</span>
+              <span class="detail-val" id="gd-glory">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Log +1 events</span>
+              <span class="detail-val" id="gd-events">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Region</span>
+              <span class="detail-val" id="gd-region">-</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Status</span>
+              <span class="detail-val" id="gd-status">-</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">RAM / CPU</span>
+              <span class="detail-val" id="gd-ram">-</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Uptime</span>
+              <span class="detail-val" id="gd-uptime">-</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Accounts</span>
+              <span class="detail-val" id="gd-accounts">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Cached tokens</span>
+              <span class="detail-val" id="gd-tokens">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Clan requests</span>
+              <span class="detail-val" id="gd-clans">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Last glory</span>
+              <span class="detail-val" id="gd-last-time">-</span>
+            </div>
+          </div>
+
+          <div class="card-header" style="margin-top: 8px;">
+            <h3 class="card-title" id="gd-log-title">Process log</h3>
+            <span class="card-meta" id="gd-log-meta">Last 150 lines</span>
+          </div>
+          <div id="gd-logs" class="log-box" style="max-height: 420px;">Select a guild card to view logs.</div>
+        </div>
+      </section>
+
+      <!-- Guest accounts -->
+      <section id="tab-accounts" class="section">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Guest account generator</h2>
+            <span class="card-meta" id="gen-status-meta">Idle</span>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="gen-count">Count (1–20)</label>
+              <input id="gen-count" class="input mono" type="number" min="1" max="20" value="4" />
+            </div>
+            <div class="field">
+              <label for="gen-region">Region</label>
+              <select id="gen-region" class="select">
+                <option value="IND" selected>IND</option>
+                <option value="BD">BD</option>
+                <option value="PK">PK</option>
+                <option value="SG">SG</option>
+                <option value="ID">ID</option>
+                <option value="BR">BR</option>
+                <option value="US">US</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="gen-prefix">Name prefix</label>
+              <input id="gen-prefix" class="input mono" type="text" value="YDVxCH" />
+            </div>
+            <div class="field">
+              <label for="gen-mode">Mode</label>
+              <select id="gen-mode" class="select">
+                <option value="true" selected>Active (MajorRegister)</option>
+                <option value="false">Non-active (fast)</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row" style="margin-bottom: 16px;">
+            <button class="btn btn-primary" id="btn-generate">Generate batch</button>
+            <a class="btn" href="/api/accounts/export">Download accounts.txt</a>
+          </div>
+          <div id="gen-log-box" class="log-box" style="max-height: 200px;">Ready to generate accounts.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Saved accounts</h2>
+            <span class="card-meta" id="accounts-meta">0 total</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>UID</th>
+                  <th>Password</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="accounts-tbody">
+                <tr><td colspan="4" class="muted">No accounts</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live logs -->
+      <section id="tab-logs" class="section">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">PM2 process logs</h2>
+            <div class="btn-row">
+              <select id="log-type" class="select" style="height: 32px;">
+                <option value="out" selected>stdout</option>
+                <option value="err">stderr</option>
+              </select>
+              <select id="log-lines" class="select" style="height: 32px;">
+                <option value="80">80 lines</option>
+                <option value="150" selected>150 lines</option>
+                <option value="300">300 lines</option>
+              </select>
+              <button class="btn btn-sm" id="btn-pause-logs">Pause</button>
+              <button class="btn btn-sm btn-danger" id="btn-clear-logs">Flush logs</button>
+            </div>
+          </div>
+          <div id="full-logs" class="log-box" style="max-height: 600px;">Loading logs...</div>
+        </div>
+      </section>
+
+      <!-- Timer -->
+      <section id="tab-timer" class="section">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Auto timer</h2>
+            <span class="card-meta">Glory &gt; 0: auto-stop · Glory = 0: auto-restart</span>
+          </div>
+          <div class="btn-row">
+            <select id="timer-proc" class="select" style="width: 240px;"></select>
+            <input id="timer-mins" class="input mono" type="number" min="1" max="1440" value="60" style="width: 120px;" />
+            <span class="muted">minutes</span>
+            <button class="btn btn-primary" id="btn-set-timer">Set timer</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Active timers</h2>
+            <span class="card-meta" id="timers-meta">0 timers</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Process</th>
+                  <th>Guild</th>
+                  <th>Remaining</th>
+                  <th>Status</th>
+                  <th>Last action</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="timers-tbody">
+                <tr><td colspan="6" class="muted">No timers set</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- API -->
+      <section id="tab-api" class="section">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">API request log</h2>
+            <div class="btn-row">
+              <span class="card-meta" id="apilog-meta">0 requests</span>
+              <button class="btn btn-sm btn-danger" id="btn-clear-apilog">Clear</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Method</th>
+                  <th>Path</th>
+                  <th>IP</th>
+                  <th>Payload</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="apilog-tbody">
+                <tr><td colspan="6" class="muted">No API requests recorded</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Running bot processes</h2>
+            <span class="card-meta" id="procs-meta">0 processes</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Status</th>
+                  <th>PID</th>
+                  <th>RAM</th>
+                  <th>CPU</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="procs-tbody">
+                <tr><td colspan="6" class="muted">Loading</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">API endpoints</h2>
+            <span class="card-meta">JSON · guild_id &amp; region</span>
+          </div>
+          <div class="log-box" style="max-height: 360px;">POST /api/v1/bot/start
+Body: {"guild_id": "3048199292", "region": "IND"}
+(region accepts "IND", "BD", "2", or "1"; optional "name")
+
+POST /api/v1/bot/stop
+Body: {"guild_id": "3048199292"}  or  {"name": "midxpar-3048199292"}
+
+GET  /api/v1/bots
+Returns all midxpar* PM2 processes with real RAM (MB)
+
+GET  /api/v1/bot/&lt;name&gt;/logs?lines=100</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const tabs = {
+      overview: "Overview",
+      guilds: "Launched guilds",
+      accounts: "Guest accounts",
+      logs: "Live logs",
+      timer: "Timer",
+      api: "API"
+    };
+
+    let currentTab = "overview";
+    let logsPaused = false;
+    let selectedGuildProc = null;
+    let scopeProc = null;
+    let cachedProcesses = [];
+    let lastStateData = null;
+    let checkedProcs = new Set();
+    const guildLogCache = {};
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("show"), 2400);
+    }
+
+    function fmtUptime(s) {
+      if (!s) return "0s";
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const sec = s % 60;
+      if (h > 0) return `${h}h ${m}m`;
+      if (m > 0) return `${m}m ${sec}s`;
+      return `${sec}s`;
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function renderLogLines(container, lines) {
+      if (!lines || !lines.length) {
+        container.innerHTML = '<span class="muted">No log lines.</span>';
+        return;
+      }
+      const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 48;
+      container.innerHTML = lines.map(line => {
+        let cls = "";
+        if (line.includes("[MIDxCYBERZONE ✓]") || line.includes("[OK]") || line.includes("-> OK")) cls = "log-line-ok";
+        else if (line.includes("Error") || line.includes("FAIL") || line.includes("error")) cls = "log-line-err";
+        else if (line.includes("[SQUAD]") || line.includes("[CLAN]") || line.includes("[SEARCH]")) cls = "log-line-accent";
+        return `<div class="${cls}">${esc(line)}</div>`;
+      }).join("");
+      if (nearBottom) container.scrollTop = container.scrollHeight;
+    }
+
+    document.querySelectorAll(".nav-item").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.tab;
+        currentTab = tab;
+        document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".section").forEach(s => s.classList.toggle("active", s.id === `tab-${tab}`));
+        document.getElementById("page-title").textContent = tabs[tab] || "Overview";
+      });
+    });
+
+    async function api(url, opts) {
+      const res = await fetch(url, opts);
+      return res.json();
+    }
+
+    function applyScopeStats(data) {
+      const procs = data.processes || [];
+      const scopeSel = document.getElementById("guild-scope");
+      const currentVal = scopeProc || (procs.length ? procs[0].name : "__all__");
+      const opts = ['<option value="__all__">All guilds</option>'].concat(
+        procs.map(p => `<option value="${esc(p.name)}">Guild ${esc(p.guild_id)} (${esc(p.region)})</option>`)
+      );
+      scopeSel.innerHTML = opts.join("");
+      if (procs.some(p => p.name === currentVal) || currentVal === "__all__") {
+        scopeSel.value = currentVal;
+        scopeProc = currentVal;
+      } else {
+        scopeSel.value = procs.length ? procs[0].name : "__all__";
+        scopeProc = scopeSel.value;
+      }
+
+      const active = procs.find(p => p.name === scopeProc);
+      const pm2 = active || data.pm2 || {};
+      const online = pm2.status === "online";
+
+      const dot = document.getElementById("sidebar-dot");
+      dot.className = "dot " + (online ? "online" : "offline");
+      document.getElementById("sidebar-status").textContent = pm2.status || "unknown";
+      document.getElementById("sb-pm2-id").textContent = pm2.pm_id ?? "-";
+      document.getElementById("sb-cpu").textContent = `${pm2.cpu ?? 0}%`;
+      document.getElementById("sb-ram").textContent = `${pm2.memory_mb ?? 0} MB`;
+      document.getElementById("sb-devices").textContent = data.devices_count ?? 0;
+      document.getElementById("uptime-label").textContent = `Uptime ${fmtUptime(pm2.uptime_s)}`;
+
+      if (active) {
+        document.getElementById("stat-glory").textContent = active.glory_total ?? 0;
+        document.getElementById("stat-glory-time").textContent = `Last ${active.last_glory_time || "-"}`;
+        document.getElementById("stat-status").textContent = active.status || "-";
+        document.getElementById("stat-pid").textContent = `PID ${active.pid ?? "-"}`;
+        document.getElementById("stat-accounts").textContent = active.accounts_count ?? 0;
+        document.getElementById("stat-clan").textContent = `${active.clan_joins ?? 0} clan requests`;
+        document.getElementById("stat-tokens").textContent = active.tokens_count ?? 0;
+        document.getElementById("stat-restarts").textContent = `${active.restarts ?? 0} restarts`;
+      } else {
+        const totalAcc = procs.reduce((s, p) => s + (p.accounts_count || 0), 0) || (data.accounts || []).length;
+        const totalClan = procs.reduce((s, p) => s + (p.clan_joins || 0), 0) || (data.clan_uids || []).length;
+        const totalTok = procs.reduce((s, p) => s + (p.tokens_count || 0), 0) || (data.tokens || []).length;
+        document.getElementById("stat-glory").textContent = data.total_glory ?? 0;
+        document.getElementById("stat-glory-time").textContent = `Last ${data.last_glory_time || "-"}`;
+        document.getElementById("stat-status").textContent = pm2.status || "-";
+        document.getElementById("stat-pid").textContent = `PID ${pm2.pid ?? "-"}`;
+        document.getElementById("stat-accounts").textContent = totalAcc;
+        document.getElementById("stat-clan").textContent = `${totalClan} clan requests`;
+        document.getElementById("stat-tokens").textContent = totalTok;
+        document.getElementById("stat-restarts").textContent = `${pm2.restarts ?? 0} restarts`;
+      }
+
+      const tokens = active ? (active.tokens || []) : (data.tokens || []);
+      document.getElementById("tokens-meta").textContent = `${tokens.length} sessions`;
+      const tBody = document.getElementById("tokens-tbody");
+      tBody.innerHTML = tokens.length
+        ? tokens.map(t => `<tr>
+            <td class="mono">${esc(t.uid)}</td>
+            <td>${esc(t.nickname)}</td>
+            <td class="mono">${esc(t.region)}</td>
+            <td class="mono">${esc(t.level)}</td>
+            <td class="mono">${esc(t.exp)}</td>
+            <td class="mono muted">${esc(t.account_id || "-")}</td>
+          </tr>`).join("")
+        : '<tr><td colspan="6" class="muted">No cached tokens for this guild</td></tr>';
+    }
+
+    async function refreshState() {
+      try {
+        const data = await api("/api/state");
+        lastStateData = data;
+        applyScopeStats(data);
+
+        // Accounts table
+        const accs = (data.accounts || []).slice().reverse();
+        document.getElementById("accounts-meta").textContent = `${accs.length} total`;
+        const aBody = document.getElementById("accounts-tbody");
+        aBody.innerHTML = accs.length
+          ? accs.map((a, idx) => {
+              const pair = `${a.uid}:${a.password}`;
+              return `<tr>
+                <td class="mono muted">${accs.length - idx}</td>
+                <td class="mono">${esc(a.uid)}</td>
+                <td class="mono muted">${esc(String(a.password || "").slice(0, 24))}...</td>
+                <td><button class="btn btn-sm" onclick="copyText('${esc(pair)}')">Copy</button></td>
+              </tr>`;
+            }).join("")
+          : '<tr><td colspan="4" class="muted">No accounts</td></tr>';
+
+        // Gen job
+        const gj = data.gen_job || {};
+        document.getElementById("gen-status-meta").textContent = gj.running
+          ? `Running (${gj.requested})`
+          : (gj.error ? `Error: ${gj.error}` : `Idle · Last created ${gj.created || 0}`);
+        document.getElementById("btn-generate").disabled = !!gj.running;
+        if (gj.logs && gj.logs.length) {
+          renderLogLines(document.getElementById("gen-log-box"), gj.logs);
+        }
+
+        // Running processes & Guild cards
+        const procs = data.processes || [];
+        cachedProcesses = procs;
+        if (!selectedGuildProc && procs.length) {
+          selectedGuildProc = procs[0].name;
+        }
+        renderGuildCards(procs);
+        syncTimerSelect(procs);
+
+        document.getElementById("procs-meta").textContent = `${procs.length} processes`;
+        const pBody = document.getElementById("procs-tbody");
+        pBody.innerHTML = procs.length
+          ? procs.map(p => `<tr>
+              <td class="mono">${esc(p.name)}</td>
+              <td class="mono">${esc(p.status)}</td>
+              <td class="mono">${esc(p.pid ?? "-")}</td>
+              <td class="mono">${esc(p.memory_mb ?? 0)} MB</td>
+              <td class="mono">${esc(p.cpu ?? 0)}%</td>
+              <td><button class="btn btn-sm btn-danger" onclick="stopProc('${esc(p.name)}')">Stop</button></td>
+            </tr>`).join("")
+          : '<tr><td colspan="6" class="muted">No processes</td></tr>';
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function updateSelectionBar() {
+      const n = checkedProcs.size;
+      document.getElementById("sel-count-meta").textContent = `${n} selected`;
+      document.getElementById("btn-delete-selected").disabled = n === 0;
+    }
+
+    window.toggleCheck = function(ev, name) {
+      ev.stopPropagation();
+      if (checkedProcs.has(name)) checkedProcs.delete(name);
+      else checkedProcs.add(name);
+      updateSelectionBar();
+    };
+
+    function renderGuildCards(procs) {
+      const grid = document.getElementById("guild-cards");
+      const detail = document.getElementById("guild-detail-card");
+      const existingNames = new Set(procs.map(p => p.name));
+      for (const n of Array.from(checkedProcs)) {
+        if (!existingNames.has(n)) checkedProcs.delete(n);
+      }
+      updateSelectionBar();
+
+      if (!procs.length) {
+        grid.innerHTML = '<div class="card muted">No launched guilds found.</div>';
+        detail.style.display = "none";
+        return;
+      }
+      grid.innerHTML = procs.map(p => {
+        const isSel = p.name === selectedGuildProc;
+        const isChk = checkedProcs.has(p.name);
+        const online = p.status === "online";
+        return `<div class="guild-card ${isSel ? "selected" : ""}" onclick="selectGuild('${esc(p.name)}')">
+          <div class="guild-card-top">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <input class="guild-card-check" type="checkbox" ${isChk ? "checked" : ""} onclick="toggleCheck(event, '${esc(p.name)}')" />
+              <span class="guild-id">Guild ${esc(p.guild_id)}</span>
+            </div>
+            <span class="status-pill"><span class="dot ${online ? "online" : "offline"}"></span>${esc(p.status)}</span>
+          </div>
+          <div class="guild-glory">${esc(p.glory_total ?? 0)} <span class="muted" style="font-size:13px;font-weight:400;">glory</span></div>
+          <div class="guild-meta-row">
+            <span>${esc(p.region)} · ${esc(p.name)}</span>
+            <span>${esc(p.memory_mb ?? 0)} MB · ${fmtUptime(p.uptime_s)}</span>
+          </div>
+        </div>`;
+      }).join("");
+
+      const active = procs.find(p => p.name === selectedGuildProc) || procs[0];
+      if (active) {
+        selectedGuildProc = active.name;
+        detail.style.display = "block";
+        document.getElementById("gd-title").textContent = `Guild ${active.guild_id}`;
+        document.getElementById("gd-subtitle").textContent = `Process ${active.name} · PID ${active.pid ?? "-"}`;
+        document.getElementById("gd-glory").textContent = active.glory_total ?? 0;
+        document.getElementById("gd-events").textContent = active.glory_events ?? 0;
+        document.getElementById("gd-region").textContent = active.region || "-";
+        document.getElementById("gd-status").textContent = active.status || "-";
+        document.getElementById("gd-ram").textContent = `${active.memory_mb ?? 0} MB · ${active.cpu ?? 0}%`;
+        document.getElementById("gd-uptime").textContent = fmtUptime(active.uptime_s);
+        document.getElementById("gd-accounts").textContent = active.accounts_count ?? 0;
+        document.getElementById("gd-tokens").textContent = active.tokens_count ?? 0;
+        document.getElementById("gd-clans").textContent = active.clan_joins ?? 0;
+        document.getElementById("gd-last-time").textContent = active.last_glory_time || "-";
+        document.getElementById("gd-log-title").textContent = `${active.name} log`;
+        document.getElementById("gd-reuse-btn").onclick = () => reuseProc(active.name, active.region, active.guild_id);
+        document.getElementById("gd-stop-btn").onclick = () => stopProc(active.name);
+        document.getElementById("gd-delete-btn").onclick = () => deleteProc(active.name);
+      }
+    }
+
+    function syncTimerSelect(procs) {
+      const sel = document.getElementById("timer-proc");
+      const prev = sel.value;
+      sel.innerHTML = procs.length
+        ? procs.map(p => `<option value="${esc(p.name)}">Guild ${esc(p.guild_id)} (${esc(p.name)})</option>`).join("")
+        : '<option value="">No guilds</option>';
+      if (procs.some(p => p.name === prev)) sel.value = prev;
+    }
+
+    async function refreshTimers() {
+      try {
+        const data = await api("/api/timers");
+        const timers = data.timers || [];
+        document.getElementById("timers-meta").textContent = `${timers.length} timers`;
+        const tb = document.getElementById("timers-tbody");
+        tb.innerHTML = timers.length
+          ? timers.map(t => `<tr>
+              <td class="mono">${esc(t.proc_name)}</td>
+              <td class="mono">${esc(t.guild_id)}</td>
+              <td class="mono">${t.active ? fmtUptime(t.remaining_sec) : "-"}</td>
+              <td class="mono">${t.active ? "active" : "done"}</td>
+              <td class="muted">${esc(t.last_action || "-")} ${t.last_action_at ? `(${esc(t.last_action_at)})` : ""}</td>
+              <td><button class="btn btn-sm btn-danger" onclick="cancelTimer('${esc(t.proc_name)}')">Cancel</button></td>
+            </tr>`).join("")
+          : '<tr><td colspan="6" class="muted">No timers set</td></tr>';
+      } catch (e) { console.error(e); }
+    }
+
+    async function refreshApiLogs() {
+      try {
+        const data = await api("/api/v1/logs/requests");
+        const logs = data.logs || [];
+        document.getElementById("apilog-meta").textContent = `${logs.length} requests`;
+        const tb = document.getElementById("apilog-tbody");
+        tb.innerHTML = logs.length
+          ? logs.map(l => `<tr>
+              <td class="mono">${esc(l.time)}</td>
+              <td class="mono">${esc(l.method)}</td>
+              <td class="mono">${esc(l.path)}</td>
+              <td class="mono muted">${esc(l.ip)}</td>
+              <td class="mono muted">${esc(JSON.stringify(l.payload || {}))}</td>
+              <td class="mono" style="color:${l.ok ? "var(--positive)" : "var(--negative)"}">${esc(l.status)}</td>
+            </tr>`).join("")
+          : '<tr><td colspan="6" class="muted">No API requests recorded</td></tr>';
+      } catch (e) { console.error(e); }
+    }
+
+    window.cancelTimer = async function(proc_name) {
+      await api("/api/timers/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proc_name })
+      });
+      showToast(`Timer cancelled for ${proc_name}`);
+      refreshTimers();
+    };
+
+    window.selectGuild = function(name) {
+      selectedGuildProc = name;
+      scopeProc = name;
+      if (lastStateData) applyScopeStats(lastStateData);
+      renderGuildCards(cachedProcesses);
+      const box = document.getElementById("gd-logs");
+      if (guildLogCache[name]) {
+        renderLogLines(box, guildLogCache[name]);
+      } else {
+        box.innerHTML = '<span class="muted">Loading logs...</span>';
+      }
+      refreshGuildLog();
+    };
+
+    async function refreshGuildLog() {
+      if (!selectedGuildProc) return;
+      const target = selectedGuildProc;
+      try {
+        const data = await api(`/api/v1/bot/${encodeURIComponent(target)}/logs?lines=150`);
+        const lines = data.lines || [];
+        guildLogCache[target] = lines;
+        if (selectedGuildProc === target) {
+          renderLogLines(document.getElementById("gd-logs"), lines);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function refreshLogs() {
+      if (logsPaused) return;
+      try {
+        const type = document.getElementById("log-type").value;
+        const lines = document.getElementById("log-lines").value;
+        const targetProc = (scopeProc && scopeProc !== "__all__")
+          ? scopeProc
+          : (cachedProcesses.length ? cachedProcesses[0].name : null);
+        const url = targetProc
+          ? `/api/v1/bot/${encodeURIComponent(targetProc)}/logs?type=${type}&lines=${lines}`
+          : `/api/logs?type=${type}&lines=${lines}`;
+        const [data] = await Promise.all([api(url), refreshGuildLog()]);
+        const all = data.lines || [];
+        renderLogLines(document.getElementById("overview-logs"), all.slice(-20));
+        renderLogLines(document.getElementById("full-logs"), all);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    window.copyText = function(text) {
+      navigator.clipboard.writeText(text).then(() => showToast("Copied credentials"));
+    };
+
+    window.reuseProc = async function(name, region, guild_id) {
+      const res = await api("/api/v1/bot/reuse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, region, guild_id })
+      });
+      showToast(res.ok ? `Reusing ${res.reused_accounts || 4} bots for ${name}` : (res.error || "Reuse failed"));
+      setTimeout(() => { refreshState(); refreshLogs(); }, 1000);
+    };
+
+    window.stopProc = async function(name) {
+      const res = await api("/api/v1/bot/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      showToast(res.ok ? `Stopped ${name} (card kept)` : (res.error || "Failed"));
+      setTimeout(refreshState, 600);
+    };
+
+    window.deleteProc = async function(name) {
+      const res = await api("/api/v1/bot/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      showToast(res.ok ? `Deleted ${name}` : (res.error || "Delete failed"));
+      if (selectedGuildProc === name) selectedGuildProc = null;
+      if (scopeProc === name) scopeProc = "__all__";
+      setTimeout(refreshState, 600);
+    };
+
+    document.getElementById("guild-scope").addEventListener("change", (e) => {
+      scopeProc = e.target.value;
+      if (scopeProc !== "__all__") selectedGuildProc = scopeProc;
+      if (lastStateData) applyScopeStats(lastStateData);
+      renderGuildCards(cachedProcesses);
+      refreshLogs();
+    });
+
+    document.getElementById("btn-refresh").addEventListener("click", () => {
+      refreshState();
+      refreshLogs();
+    });
+
+    document.getElementById("btn-launch-guild").addEventListener("click", async () => {
+      const region = document.getElementById("launch-region").value;
+      const guild_id = document.getElementById("launch-guild").value.trim();
+      if (!guild_id || !/^\d+$/.test(guild_id)) {
+        showToast("Enter a valid numeric Guild UID");
+        return;
+      }
+      const res = await api("/api/v1/bot/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ region, guild_id })
+      });
+      showToast(res.ok ? `Launched Guild ${guild_id}` : (res.error || "Launch failed"));
+      if (res.ok) {
+        selectedGuildProc = res.name;
+        scopeProc = res.name;
+        document.getElementById("launch-guild").value = "";
+      }
+      setTimeout(() => { refreshState(); refreshLogs(); }, 1000);
+    });
+
+    document.getElementById("btn-generate").addEventListener("click", async () => {
+      const count = parseInt(document.getElementById("gen-count").value || "4", 10);
+      const region = document.getElementById("gen-region").value;
+      const prefix = document.getElementById("gen-prefix").value.trim() || "YDVxCH";
+      const active_mode = document.getElementById("gen-mode").value === "true";
+      const res = await api("/api/accounts/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count, region, prefix, active_mode })
+      });
+      showToast(res.ok ? "Generation started" : (res.error || "Failed"));
+      refreshState();
+    });
+
+    document.getElementById("btn-pause-logs").addEventListener("click", (e) => {
+      logsPaused = !logsPaused;
+      e.target.textContent = logsPaused ? "Resume" : "Pause";
+    });
+
+    document.getElementById("btn-clear-logs").addEventListener("click", async () => {
+      await api("/api/logs/clear", { method: "POST" });
+      showToast("Logs flushed");
+      refreshLogs();
+    });
+
+    document.getElementById("log-type").addEventListener("change", refreshLogs);
+    document.getElementById("log-lines").addEventListener("change", refreshLogs);
+
+    document.getElementById("btn-select-all").addEventListener("click", () => {
+      cachedProcesses.forEach(p => checkedProcs.add(p.name));
+      renderGuildCards(cachedProcesses);
+    });
+
+    document.getElementById("btn-clear-sel").addEventListener("click", () => {
+      checkedProcs.clear();
+      renderGuildCards(cachedProcesses);
+    });
+
+    document.getElementById("btn-delete-selected").addEventListener("click", async () => {
+      const names = Array.from(checkedProcs);
+      if (!names.length) return;
+      const res = await api("/api/v1/bot/delete-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ names })
+      });
+      showToast(res.ok ? `Deleted ${(res.deleted || []).length} guild(s)` : (res.error || "Delete failed"));
+      checkedProcs.clear();
+      setTimeout(refreshState, 600);
+    });
+
+    document.getElementById("btn-set-timer").addEventListener("click", async () => {
+      const proc_name = document.getElementById("timer-proc").value;
+      const minutes = parseFloat(document.getElementById("timer-mins").value || "60");
+      if (!proc_name) return showToast("Select a guild");
+      const res = await api("/api/timers/set", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proc_name, minutes })
+      });
+      showToast(res.ok ? `Timer set (${minutes}m) for ${proc_name}` : (res.error || "Failed"));
+      refreshTimers();
+    });
+
+    document.getElementById("btn-clear-apilog").addEventListener("click", async () => {
+      await api("/api/v1/logs/requests/clear", { method: "POST" });
+      showToast("API request log cleared");
+      refreshApiLogs();
+    });
+
+    refreshState();
+    refreshLogs();
+    refreshTimers();
+    refreshApiLogs();
+    setInterval(refreshState, 3000);
+    setInterval(refreshLogs, 2500);
+    setInterval(refreshTimers, 3000);
+    setInterval(refreshApiLogs, 3500);
+  </script>
+</body>
+</html>
