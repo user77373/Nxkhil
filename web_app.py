@@ -1605,8 +1605,19 @@ async def sse_logs_handler(request):
 
 
 # --- Authentication & RBAC Configuration ---
-ADMIN_USER = os.environ.get("ADMIN_USER", "")
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+
+def _clean_env(name):
+    v = os.environ.get(name, "") or ""
+    v = v.strip().replace("\r", "").replace("\n", "")
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+        v = v[1:-1].strip()
+    return v
+
+def _safe_eq(a, b):
+    return hmac.compare_digest(str(a).encode("utf-8"), str(b).encode("utf-8"))
+
+ADMIN_USER = _clean_env("ADMIN_USER")
+ADMIN_PASSWORD = _clean_env("ADMIN_PASSWORD")
 AUTH_SECRET = os.environ.get("AUTH_SECRET", "decoded-nikhil-panel-secret-2026")
 
 def compute_auth_token():
@@ -1673,10 +1684,10 @@ def get_current_user(request):
         try:
             decoded = base64.b64decode(auth_header[6:]).decode("utf-8")
             u, p = decoded.split(":", 1)
-            if ADMIN_USER and ADMIN_PASSWORD and hmac.compare_digest(u, ADMIN_USER) and hmac.compare_digest(p, ADMIN_PASSWORD):
+            if ADMIN_USER and ADMIN_PASSWORD and _safe_eq(u, ADMIN_USER) and _safe_eq(p, ADMIN_PASSWORD):
                 return {"username": u, "role": "admin", "is_admin": True}
             for usr in load_panel_users():
-                if hmac.compare_digest(usr.get("username", ""), u) and hmac.compare_digest(usr.get("password", ""), p):
+                if _safe_eq(usr.get("username", ""), u) and _safe_eq(usr.get("password", ""), p):
                     return {"username": u, "role": "user", "is_admin": False}
         except Exception:
             pass
@@ -1871,11 +1882,13 @@ async def login_api_handler(request):
     if not is_auth_enabled():
         return web.json_response({"ok": True, "role": "admin", "username": "admin"})
         
-    admin_u = os.environ.get("ADMIN_USER", "")
-    admin_p = os.environ.get("ADMIN_PASSWORD", "")
+    admin_u = _clean_env("ADMIN_USER")
+    admin_p = _clean_env("ADMIN_PASSWORD")
     
     # 1. Master Admin Authentication (Railway Environment Variables)
-    if admin_u and admin_p and hmac.compare_digest(u, admin_u) and hmac.compare_digest(p, admin_p):
+    # Username is case-insensitive (mobile keyboards auto-capitalize); password is exact.
+    if admin_u and admin_p and _safe_eq(u.lower(), admin_u.lower()) and _safe_eq(p, admin_p):
+        u = admin_u
         resp = web.json_response({"ok": True, "role": "admin", "username": u})
         token = create_session_token(u, "admin")
         resp.set_cookie("panel_auth", token, max_age=86400*30, httponly=True, samesite="Lax")
@@ -1884,7 +1897,8 @@ async def login_api_handler(request):
     # 2. Created Panel Member Authentication
     users = load_panel_users()
     for user in users:
-        if hmac.compare_digest(user.get("username", ""), u) and hmac.compare_digest(user.get("password", ""), p):
+        if _safe_eq(str(user.get("username", "")).lower(), u.lower()) and _safe_eq(user.get("password", ""), p):
+            u = user.get("username", u)
             resp = web.json_response({"ok": True, "role": "user", "username": u})
             token = create_session_token(u, "user")
             resp.set_cookie("panel_auth", token, max_age=86400*30, httponly=True, samesite="Lax")
@@ -1993,6 +2007,7 @@ def create_app():
     return app
 
 if __name__ == "__main__":
+    print(f"[AUTH] ADMIN_USER set: {bool(ADMIN_USER)} (len {len(ADMIN_USER)}), ADMIN_PASSWORD set: {bool(ADMIN_PASSWORD)} (len {len(ADMIN_PASSWORD)})", flush=True)
     port = int(os.environ.get("PORT", 8080))
     print(f"Starting Decoded Nikhil Web Panel on port {port}...")
     app = create_app()
