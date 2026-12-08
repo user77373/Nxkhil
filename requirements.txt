@@ -4,7 +4,12 @@ requests>=2.31.0
 pycryptodome>=3.20.0
 protobuf>=7.35.1
 protobuf-decoder>=0.2.0
-blackboxprotobuf>=1.0.1
 colorama>=0.4.6
 google-play-scraper>=1.2.4
 urllib3>=2.0.0
+
+# NOTE: blackboxprotobuf==1.0.1 hard-pins protobuf==3.10.0, which conflicts with
+# protobuf>=7.35.1 needed by the bundled *_pb2.py modules and cannot even import
+# them (no google.protobuf.internal.builder). It is therefore installed without
+# its dependency pin by nixpacks.toml:  pip install --no-deps blackboxprotobuf==1.0.1
+# which works with protobuf 7.x (verified).
