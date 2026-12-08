@@ -3,8 +3,8 @@ nixPkgs = ["python312", "python312Packages.pip"]
 
 [phases.install]
 cmds = [
-  "pip install --upgrade pip setuptools wheel",
-  "pip install -r requirements.txt",
+  "pip install --break-system-packages --upgrade pip setuptools wheel",
+  "pip install --break-system-packages -r requirements.txt",
 ]
 
 [start]
