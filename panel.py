@@ -1,1 +1,866 @@
-PLACEHOLDER
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Modern premium control panel for the MIDxCYBERZONE bot.
+
+Railway-ready: reads PORT, resolves all paths from Path(__file__).resolve().parent.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import sys
+import time
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+HARDIK_DIR = BASE_DIR / "hardik_src"
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+if str(HARDIK_DIR) not in sys.path:
+    sys.path.insert(0, str(HARDIK_DIR))
+
+HOST = "0.0.0.0"
+PORT = int(os.environ.get("PORT", "8080"))
+
+TEMPLATE_DIR = BASE_DIR / "templates"
+INDEX_FILE = TEMPLATE_DIR / "index.html"
+if not INDEX_FILE.exists():
+    INDEX_FILE = BASE_DIR / "index.html"
+
+# Persistent data dir: use Railway volume mount if present, else local BASE_DIR
+DATA_DIR = Path(os.environ.get("DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") or str(BASE_DIR))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+RUNTIME_DIR = DATA_DIR / "runtime"
+LOG_DIR = RUNTIME_DIR / "logs"
+DB_FILE = DATA_DIR / "panel.db"
+
+ACCOUNTS_PER_GUILD = int(os.environ.get("ACCOUNTS_PER_GUILD", "4"))
+MAX_LOG_LINES = 800
+SESSION_TTL = 60 * 60 * 24 * 7
+
+
+def now_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def base_url() -> str:
+    return (os.environ.get("FAMPAY_BASE_URL") or "").strip()
+
+
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+def db_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(DB_FILE))
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    conn = db_conn()
+    c = conn.cursor()
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        is_admin INTEGER DEFAULT 0,
+        created_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        expires_at REAL NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS wallets (
+        user_id INTEGER PRIMARY KEY,
+        balance REAL DEFAULT 0,
+        FOREIGN KEY(user_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS launches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        guild_id TEXT NOT NULL,
+        region TEXT DEFAULT 'BD',
+        status TEXT DEFAULT 'running',
+        start_time TEXT,
+        end_time TEXT,
+        duration_s INTEGER DEFAULT 0,
+        accounts INTEGER DEFAULT 0,
+        pid INTEGER,
+        FOREIGN KEY(user_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        order_id TEXT NOT NULL,
+        amount REAL NOT NULL,
+        status TEXT DEFAULT 'pending',
+        utr TEXT,
+        created_at TEXT,
+        credited INTEGER DEFAULT 0,
+        FOREIGN KEY(user_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+    );
+    """)
+    defaults = {
+        "fampay_base_url": "https://fam.aryanispe.in",
+        "fampay_api_key": "",
+        "fampay_gmail": "",
+        "fampay_upi": "",
+        "launch_price": "10",
+        "credit_rate": "1",
+    }
+    for k, v in defaults.items():
+        c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
+    conn.commit()
+    # promote first user? handled on register if no admin exists
+    conn.close()
+
+
+def get_setting(key: str, default: str = "") -> str:
+    conn = db_conn()
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    conn.close()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    conn = db_conn()
+    conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    conn.commit()
+    conn.close()
+
+
+def hash_password(pw: str) -> str:
+    salt = secrets.token_hex(16)
+    h = hashlib.sha256((salt + pw).encode()).hexdigest()
+    return f"{salt}:{h}"
+
+
+def verify_password(pw: str, stored: str) -> bool:
+    try:
+        salt, h = stored.split(":", 1)
+        return hashlib.sha256((salt + pw).encode()).hexdigest() == h
+    except Exception:
+        return False
+
+
+def create_session(user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    conn = db_conn()
+    conn.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?,?,?)",
+                 (token, user_id, time.time() + SESSION_TTL))
+    conn.commit()
+    conn.close()
+    return token
+
+
+def get_user_from_token(token: str):
+    if not token:
+        return None
+    conn = db_conn()
+    row = conn.execute(
+        "SELECT u.id, u.username, u.is_admin FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at>?",
+        (token, time.time())).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return {"id": row["id"], "username": row["username"], "is_admin": bool(row["is_admin"])}
+
+
+def get_wallet(user_id: int) -> float:
+    conn = db_conn()
+    row = conn.execute("SELECT balance FROM wallets WHERE user_id=?", (user_id,)).fetchone()
+    if not row:
+        conn.execute("INSERT INTO wallets (user_id, balance) VALUES (?,0)", (user_id,))
+        conn.commit()
+        conn.close()
+        return 0.0
+    bal = float(row["balance"])
+    conn.close()
+    return bal
+
+
+def credit_wallet(user_id: int, amount: float) -> float:
+    conn = db_conn()
+    row = conn.execute("SELECT balance FROM wallets WHERE user_id=?", (user_id,)).fetchone()
+    if not row:
+        conn.execute("INSERT INTO wallets (user_id, balance) VALUES (?,?)", (user_id, amount))
+    else:
+        conn.execute("UPDATE wallets SET balance=balance+? WHERE user_id=?", (amount, user_id))
+    conn.commit()
+    new = conn.execute("SELECT balance FROM wallets WHERE user_id=?", (user_id,)).fetchone()["balance"]
+    conn.close()
+    return float(new)
+
+
+def debit_wallet(user_id: int, amount: float) -> bool:
+    conn = db_conn()
+    row = conn.execute("SELECT balance FROM wallets WHERE user_id=?", (user_id,)).fetchone()
+    if not row or float(row["balance"]) < amount:
+        conn.close()
+        return False
+    conn.execute("UPDATE wallets SET balance=balance-? WHERE user_id=?", (amount, user_id))
+    conn.commit()
+    conn.close()
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Bot process management
+# ---------------------------------------------------------------------------
+from collections import deque as _deque
+
+
+class BotProcess:
+    def __init__(self, name, guild_id, region, accounts, user_id):
+        self.name = name
+        self.guild_id = guild_id
+        self.region = region
+        self.accounts = accounts
+        self.user_id = user_id
+        self.proc = None
+        self.pid = None
+        self.status = "running"
+        self.started_at = time.time()
+        self.lines = _deque(maxlen=MAX_LOG_LINES)
+        self.reader_task = None
+        self.launch_id = None
+
+    def as_dict(self):
+        return {
+            "name": self.name,
+            "guild_id": self.guild_id,
+            "region": self.region,
+            "status": self.status,
+            "pid": self.pid,
+            "accounts_count": len(self.accounts),
+            "uptime_s": int(time.time() - self.started_at) if self.started_at else 0,
+            "start_time": datetime.fromtimestamp(self.started_at).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+
+class PanelState:
+    def __init__(self):
+        self.processes: dict[str, BotProcess] = {}
+
+    async def start_process(self, user_id, guild_id, region="BD") -> dict:
+        guild_id = str(guild_id or "").strip()
+        if not guild_id.isdigit():
+            return {"ok": False, "error": "Guild UID numeric hona chahiye"}
+        region = str(region or "BD").upper()
+        name = f"u{user_id}_g{guild_id}"
+        existing = self.processes.get(name)
+        if existing and existing.status == "running" and existing.proc and existing.proc.returncode is None:
+            await self.stop_process(name)
+        # accounts from hardik_src
+        try:
+            import main3
+            accounts = main3.load_accounts()
+        except Exception as e:
+            accounts = []
+        if not accounts:
+            return {"ok": False, "error": "Koi account nahi mila — pehle accounts generate karein"}
+        selected = accounts[-ACCOUNTS_PER_GUILD:]
+        obj = BotProcess(name=name, guild_id=guild_id, region=region, accounts=selected, user_id=user_id)
+        # record launch
+        conn = db_conn()
+        cur = conn.execute(
+            "INSERT INTO launches (user_id, name, guild_id, region, status, start_time, accounts) VALUES (?,?,?,?,?,?,?)",
+            (user_id, name, guild_id, region, "running", now_str(), len(selected)))
+        obj.launch_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ)
+        env["PYTHONUNBUFFERED"] = "1"
+        cmd = [sys.executable, str(BASE_DIR / "panel.py"), "--worker", "--name", name, "--guild", guild_id, "--region", region]
+        try:
+            obj.proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                cwd=str(BASE_DIR), env=env)
+        except Exception as exc:
+            self._update_launch(obj.launch_id, "failed", None)
+            return {"ok": False, "error": f"Launch failed: {exc}"}
+        obj.pid = obj.proc.pid
+        self.processes[name] = obj
+        obj.reader_task = asyncio.create_task(self._read_process(obj))
+        # debit wallet
+        price = float(get_setting("launch_price", "10") or 10)
+        debit_wallet(user_id, price)
+        return {"ok": True, "name": name, "pid": obj.pid, "accounts": len(selected)}
+
+    async def _read_process(self, obj: BotProcess):
+        assert obj.proc is not None and obj.proc.stdout is not None
+        log_path = LOG_DIR / f"{obj.name}.log"
+        try:
+            with open(log_path, "a", encoding="utf-8", errors="replace") as lf:
+                while True:
+                    raw = await obj.proc.stdout.readline()
+                    if not raw:
+                        break
+                    line = raw.decode("utf-8", errors="replace").rstrip()
+                    if not line:
+                        continue
+                    obj.lines.append(line)
+                    lf.write(f"{now_str()} {line}\n")
+                    lf.flush()
+        except Exception:
+            pass
+        try:
+            await obj.proc.wait()
+        except Exception:
+            pass
+        if obj.status != "deleted":
+            obj.status = "completed" if (obj.proc and obj.proc.returncode == 0) else "stopped"
+        obj.pid = None
+        end = now_str()
+        dur = int(time.time() - obj.started_at)
+        self._update_launch(obj.launch_id, obj.status, end, dur)
+
+    def _update_launch(self, launch_id, status, end_time, duration=None):
+        if not launch_id:
+            return
+        conn = db_conn()
+        if end_time:
+            conn.execute("UPDATE launches SET status=?, end_time=?, duration_s=? WHERE id=?",
+                         (status, end_time, duration or 0, launch_id))
+        else:
+            conn.execute("UPDATE launches SET status=? WHERE id=?", (status, launch_id))
+        conn.commit()
+        conn.close()
+
+    async def stop_process(self, name: str) -> dict:
+        obj = self.processes.get(name)
+        if not obj:
+            # maybe already removed; update db
+            return {"ok": False, "error": f"Unknown process {name}"}
+        obj.status = "stopped"
+        proc = obj.proc
+        if proc and proc.returncode is None:
+            try:
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=8)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+            except Exception:
+                pass
+        obj.proc = None
+        obj.pid = None
+        end = now_str()
+        dur = int(time.time() - obj.started_at)
+        self._update_launch(obj.launch_id, "stopped", end, dur)
+        return {"ok": True, "name": name}
+
+    def list_launches(self, user_id: int) -> list:
+        conn = db_conn()
+        rows = conn.execute(
+            "SELECT id, guild_id, status, start_time, end_time, duration_s, accounts FROM launches WHERE user_id=? ORDER BY id DESC LIMIT 50",
+            (user_id,)).fetchall()
+        conn.close()
+        out = []
+        for r in rows:
+            # if running process still alive, status running
+            name = None
+            for n, p in self.processes.items():
+                if p.launch_id == r["id"]:
+                    name = n
+                    if p.status == "running" and p.proc and p.proc.returncode is None:
+                        st = "running"
+                    else:
+                        st = p.status
+                    break
+            else:
+                st = r["status"]
+            dur = r["duration_s"] or 0
+            if st == "running":
+                # compute live duration
+                pass
+            out.append({
+                "id": r["id"],
+                "guild_id": r["guild_id"],
+                "status": st,
+                "start_time": r["start_time"],
+                "end_time": r["end_time"] or "-",
+                "duration_s": dur,
+                "accounts": r["accounts"],
+            })
+        return out
+
+    def is_running(self, user_id, guild_id):
+        name = f"u{user_id}_g{guild_id}"
+        obj = self.processes.get(name)
+        return bool(obj and obj.status == "running" and obj.proc and obj.proc.returncode is None)
+
+
+STATE = PanelState()
+
+
+# ---------------------------------------------------------------------------
+# FamPay helpers
+# ---------------------------------------------------------------------------
+import urllib.request
+import urllib.error
+
+
+def fampay_base() -> str:
+    b = get_setting("fampay_base_url", "https://fam.aryanispe.in").rstrip("/")
+    if not b:
+        b = "https://fam.aryanispe.in"
+    return b
+
+
+def fampay_create_order(amount: float, customer_name: str = "") -> dict:
+    base = fampay_base()
+    api_key = get_setting("fampay_api_key", "")
+    url = base + "/api/create-order"
+    payload = {"amount": amount, "api_key": api_key, "customer_name": customer_name}
+    data = json.dumps(payload).encode()
+    req = urllib.request.Request(url, data=data, headers={
+        "Content-Type": "application/json",
+        "X-Api-Key": api_key,
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode())
+        except Exception:
+            return {"status": "error", "message": str(e)}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+def fampay_verify_order(order_id: str) -> dict:
+    base = fampay_base()
+    api_key = get_setting("fampay_api_key", "")
+    url = f"{base}/api/verify-order.php?api_key={api_key}&order_id={order_id}"
+    req = urllib.request.Request(url, headers={"X-Api-Key": api_key})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode())
+        except Exception:
+            return {"status": "error", "message": str(e)}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+def fampay_checkout_status(order_id: str) -> dict:
+    base = fampay_base()
+    url = f"{base}/api/checkout-status.php?order_id={order_id}"
+    try:
+        with urllib.request.urlopen(url, timeout=20) as resp:
+            return json.loads(resp.read().decode())
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# HTTP handlers
+# ---------------------------------------------------------------------------
+from aiohttp import web
+
+
+def ok(**extra):
+    payload = {"ok": True}
+    payload.update(extra)
+    return web.json_response(payload)
+
+
+def fail(message, status=400):
+    return web.json_response({"ok": False, "error": message}, status=status)
+
+
+async def json_body(request):
+    try:
+        data = await request.json()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def auth_user(request):
+    token = request.cookies.get("session")
+    if not token:
+        # also allow header
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
+    return get_user_from_token(token)
+
+
+def require_auth(request):
+    u = auth_user(request)
+    if not u:
+        return None
+    return u
+
+
+async def handle_index(request):
+    if not INDEX_FILE.exists():
+        return web.Response(text="index.html not found", status=500)
+    return web.FileResponse(path=str(INDEX_FILE), headers={"Cache-Control": "no-store, max-age=0"})
+
+
+async def handle_health(request):
+    return web.json_response({"ok": True, "status": "healthy"})
+
+
+# ---- auth ----
+async def handle_register(request):
+    body = await json_body(request)
+    username = str(body.get("username") or "").strip()
+    password = str(body.get("password") or "")
+    if len(username) < 3 or len(password) < 4:
+        return fail("Username >=3 aur password >=4 chars")
+    conn = db_conn()
+    # first user becomes admin
+    cnt = conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
+    try:
+        conn.execute("INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?,?,?,?)",
+                     (username, hash_password(password), 1 if cnt == 0 else 0, now_str()))
+        conn.commit()
+        uid = conn.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()["id"]
+        conn.execute("INSERT INTO wallets (user_id, balance) VALUES (?,0)", (uid,))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        return fail("Username already exists")
+    conn.close()
+    token = create_session(uid)
+    resp = ok(username=username, is_admin=bool(cnt == 0))
+    resp.set_cookie("session", token, httponly=True, samesite="Lax", max_age=SESSION_TTL, path="/")
+    return resp
+
+
+async def handle_login(request):
+    body = await json_body(request)
+    username = str(body.get("username") or "").strip()
+    password = str(body.get("password") or "")
+    conn = db_conn()
+    row = conn.execute("SELECT id, password_hash, is_admin FROM users WHERE username=?", (username,)).fetchone()
+    conn.close()
+    if not row or not verify_password(password, row["password_hash"]):
+        return fail("Invalid credentials", 401)
+    token = create_session(row["id"])
+    resp = ok(username=username, is_admin=bool(row["is_admin"]))
+    resp.set_cookie("session", token, httponly=True, samesite="Lax", max_age=SESSION_TTL, path="/")
+    return resp
+
+
+async def handle_logout(request):
+    token = request.cookies.get("session")
+    if token:
+        conn = db_conn()
+        conn.execute("DELETE FROM sessions WHERE token=?", (token,))
+        conn.commit()
+        conn.close()
+    resp = ok()
+    resp.del_cookie("session", path="/")
+    return resp
+
+
+async def handle_me(request):
+    u = auth_user(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    bal = get_wallet(u["id"])
+    return ok(user=u, balance=bal)
+
+
+# ---- state ----
+async def handle_state(request):
+    u = require_auth(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    bal = get_wallet(u["id"])
+    launches = STATE.list_launches(u["id"])
+    running = [l for l in launches if l["status"] == "running"]
+    return web.json_response({
+        "ok": True,
+        "user": u,
+        "balance": bal,
+        "launches": launches,
+        "running_count": len(running),
+        "server_time": now_str(),
+    })
+
+
+# ---- bot launch ----
+async def handle_bot_launch(request):
+    u = require_auth(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    body = await json_body(request)
+    guild_id = str(body.get("guild_id") or "").strip()
+    region = str(body.get("region") or "BD")
+    price = float(get_setting("launch_price", "10") or 10)
+    bal = get_wallet(u["id"])
+    if bal < price:
+        return web.json_response({"ok": False, "error": f"Insufficient balance. Need {price}, have {bal}. Please add funds first.", "insufficient_balance": True, "launch_price": price, "balance": bal}, status=400)
+    if STATE.is_running(u["id"], guild_id):
+        return fail("Already running for this guild")
+    res = await STATE.start_process(u["id"], guild_id, region)
+    return web.json_response(res)
+
+
+async def handle_bot_stop(request):
+    u = require_auth(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    body = await json_body(request)
+    name = str(body.get("name") or "")
+    # ensure ownership
+    conn = db_conn()
+    row = conn.execute("SELECT user_id FROM launches WHERE name=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+    conn.close()
+    if not row or row["user_id"] != u["id"]:
+        return fail("Not allowed", 403)
+    res = await STATE.stop_process(name)
+    return web.json_response(res)
+
+
+async def handle_launches(request):
+    u = require_auth(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    return web.json_response({"launches": STATE.list_launches(u["id"])})
+
+
+# ---- funds ----
+async def handle_fund_create(request):
+    u = require_auth(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    body = await json_body(request)
+    try:
+        amount = float(body.get("amount") or 0)
+    except Exception:
+        amount = 0
+    if amount <= 0:
+        return fail("Invalid amount")
+    res = fampay_create_order(amount, u["username"])
+    if res.get("status") != "success":
+        return fail(res.get("message") or "Order creation failed")
+    data = res.get("data", {})
+    order_id = data.get("order_id")
+    conn = db_conn()
+    conn.execute("INSERT INTO orders (user_id, order_id, amount, status, created_at) VALUES (?,?,?,?,?)",
+                 (u["id"], order_id, amount, "pending", now_str()))
+    conn.commit()
+    conn.close()
+    return ok(order=data)
+
+
+async def handle_fund_status(request):
+    u = require_auth(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    order_id = request.query.get("order_id", "")
+    conn = db_conn()
+    row = conn.execute("SELECT id, amount, credited FROM orders WHERE user_id=? AND order_id=?", (u["id"], order_id)).fetchone()
+    if not row:
+        conn.close()
+        return fail("Order not found", 404)
+    # check status
+    st = fampay_checkout_status(order_id)
+    status = st.get("status", "pending")
+    utr = st.get("utr")
+    credited = bool(row["credited"])
+    if status == "success" and not credited:
+        # verify server-side
+        v = fampay_verify_order(order_id)
+        vstatus = v.get("status") or (v.get("data", {}) or {}).get("status")
+        if vstatus == "success":
+            amt = float(row["amount"])
+            credit_wallet(u["id"], amt)
+            conn.execute("UPDATE orders SET status='success', utr=?, credited=1 WHERE id=?", (utr, row["id"]))
+            conn.commit()
+            credited = True
+    else:
+        if status in ("success", "pending", "expired"):
+            conn.execute("UPDATE orders SET status=? WHERE id=?", (status, row["id"]))
+            conn.commit()
+    conn.close()
+    return web.json_response({"status": status, "utr": utr, "credited": credited, "order_id": order_id})
+
+
+# ---- admin ----
+async def handle_admin_settings_get(request):
+    u = require_auth(request)
+    if not u or not u["is_admin"]:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    keys = ["fampay_base_url", "fampay_api_key", "fampay_gmail", "fampay_upi", "launch_price", "credit_rate"]
+    out = {}
+    for k in keys:
+        out[k] = get_setting(k, "")
+    return ok(settings=out)
+
+
+async def handle_admin_settings_post(request):
+    u = require_auth(request)
+    if not u or not u["is_admin"]:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    body = await json_body(request)
+    settings = body.get("settings", body)
+    if not isinstance(settings, dict):
+        return fail("invalid")
+    for k, v in settings.items():
+        set_setting(str(k), str(v))
+    return ok()
+
+
+async def handle_admin_users(request):
+    u = require_auth(request)
+    if not u or not u["is_admin"]:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    conn = db_conn()
+    rows = conn.execute("SELECT id, username, is_admin, created_at FROM users ORDER BY id").fetchall()
+    conn.close()
+    return web.json_response({"users": [dict(r) for r in rows]})
+
+
+def build_app():
+    app = web.Application()
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/index.html", handle_index)
+    app.router.add_get("/health", handle_health)
+    app.router.add_get("/healthz", handle_health)
+    # auth
+    app.router.add_post("/api/auth/register", handle_register)
+    app.router.add_post("/api/auth/login", handle_login)
+    app.router.add_post("/api/auth/logout", handle_logout)
+    app.router.add_get("/api/auth/me", handle_me)
+    # state
+    app.router.add_get("/api/state", handle_state)
+    app.router.add_get("/api/launches", handle_launches)
+    app.router.add_post("/api/bot/launch", handle_bot_launch)
+    app.router.add_post("/api/bot/stop", handle_bot_stop)
+    # funds
+    app.router.add_post("/api/fund/create-order", handle_fund_create)
+    app.router.add_get("/api/fund/status", handle_fund_status)
+    # admin
+    app.router.add_get("/api/admin/settings", handle_admin_settings_get)
+    app.router.add_post("/api/admin/settings", handle_admin_settings_post)
+    app.router.add_get("/api/admin/users", handle_admin_users)
+    return app
+
+
+async def serve():
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    init_db()
+    app = build_app()
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, HOST, PORT)
+    await site.start()
+    print(f"[PANEL] Listening on http://{HOST}:{PORT}", flush=True)
+    try:
+        while True:
+            await asyncio.sleep(3600)
+    finally:
+        await runner.cleanup()
+
+
+def run_worker(name, guild, region):
+    import main3
+    accounts = main3.load_accounts()[-ACCOUNTS_PER_GUILD:]
+    if not accounts:
+        print("[PANEL] No accounts available for worker - stopping", flush=True)
+        return 1
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    glory_path = RUNTIME_DIR / f"{name}_glory.json"
+
+    def dump_glory(current, events):
+        try:
+            import json as _j
+            with open(glory_path, "w") as f:
+                _j.dump({"glory": current, "events": events, "tokens": len(accounts),
+                         "clan_joins": 0, "updated_at": datetime.now().strftime("%H:%M:%S")}, f)
+        except Exception:
+            pass
+
+    async def _glory_writer():
+        last = int(getattr(main3, "GLORY_COUNT", 0) or 0)
+        events = 0
+        dump_glory(last, events)
+        while True:
+            await asyncio.sleep(3)
+            count = int(getattr(main3, "GLORY_COUNT", 0) or 0)
+            if count > last:
+                events += count - last
+                last = count
+            dump_glory(count, events)
+
+    async def _main():
+        print(f"[PANEL] Worker {name} | guild={guild} region={region} accounts={len(accounts)}", flush=True)
+        tasks = [asyncio.create_task(main3.account_loop_guest(
+            acc["uid"], acc["password"], region_override=region, clan_override=guild, group_id=name))
+            for acc in accounts]
+        tasks.append(asyncio.create_task(_glory_writer()))
+        await asyncio.gather(*tasks)
+
+    try:
+        asyncio.run(_main())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def run_generator(count, region, prefix):
+    import main3
+    main3.GEN_NAME_PREFIX = prefix
+    try:
+        created = asyncio.run(main3.auto_generate_accounts(count, region=region))
+    except Exception as exc:
+        print(f"[PANEL] Generation error: {exc}", flush=True)
+        return 1
+    return 0 if created else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Control panel")
+    parser.add_argument("--worker", action="store_true")
+    parser.add_argument("--generate", action="store_true")
+    parser.add_argument("--name", default="")
+    parser.add_argument("--guild", default="")
+    parser.add_argument("--region", default="BD")
+    parser.add_argument("--count", type=int, default=4)
+    parser.add_argument("--prefix", default="YDVxCH_")
+    args = parser.parse_args(argv)
+    if args.worker:
+        return run_worker(args.name or f"guild_{args.guild}", args.guild, args.region.upper())
+    if args.generate:
+        return run_generator(args.count, args.region.upper(), args.prefix)
+    try:
+        asyncio.run(serve())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
