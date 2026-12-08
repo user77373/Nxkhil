@@ -368,165 +368,6 @@ HTML_PAGE = """<!DOCTYPE html>
           </div>
         </div>
 
-        <!-- Start BR Matches Card -->
-        <div class="bg-gray-900/80 p-5 rounded-2xl border border-gray-800 space-y-4">
-          <div class="flex items-center justify-between">
-            <h2 class="text-md font-bold text-gray-200 flex items-center gap-2">
-              <span>🎯</span> Start BR Matches
-            </h2>
-            <span class="text-xs bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded border border-blue-500/20 font-semibold">BR RANK</span>
-          </div>
-          <p class="text-xs text-gray-400 leading-relaxed">Runs parallel squad matches using accounts from accs.txt.</p>
-          
-          <div class="text-xs text-indigo-300 bg-indigo-950/40 border border-indigo-800/40 px-3 py-2 rounded-xl flex items-center justify-between">
-            <span>Ready Squads:</span>
-            <span id="readySquadsText" class="font-mono font-semibold text-cyan-300">0 Squads (0 bots)</span>
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium text-gray-300">Matches per Squad</label>
-            <input type="number" id="matchRounds" value="5" min="1" max="1000" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-3.5 py-2 text-sm text-gray-200 focus:outline-none focus:border-blue-500">
-          </div>
-
-          <!-- Auto-Loop / Repeat Setting -->
-          <div class="bg-gray-950/80 p-3 rounded-xl border border-gray-800 space-y-2.5">
-            <div class="flex items-center justify-between">
-              <label class="text-xs font-semibold text-cyan-400 flex items-center gap-2 cursor-pointer select-none">
-                <input type="checkbox" id="autoLoopToggle" onchange="toggleAutoLoop()" class="w-4 h-4 rounded bg-gray-900 border-gray-700 text-cyan-500 focus:ring-0">
-                <span>🔁 Auto-Loop / Repeat Mode</span>
-              </label>
-              <span id="loopStatusBadge" class="text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-400 font-mono">OFF</span>
-            </div>
-            <div id="loopDelaySection" class="hidden flex items-center justify-between gap-3 text-xs text-gray-400 pt-1 border-t border-gray-800/60">
-              <span>Delay between rounds:</span>
-              <div class="flex items-center gap-1.5 w-24">
-                <input type="number" id="loopDelaySec" value="30" min="5" max="600" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-2 py-1 text-xs text-center text-cyan-300 focus:outline-none focus:border-cyan-500 font-mono">
-                <span class="text-[11px] text-gray-500">s</span>
-              </div>
-            </div>
-            <div id="countdownBanner" class="hidden text-xs text-amber-300 bg-amber-950/40 border border-amber-800/50 p-2 rounded-lg text-center font-mono">
-              Next round starting in <span id="countdownSec" class="font-bold text-amber-200">30</span>s...
-            </div>
-          </div>
-
-          <div class="flex gap-2">
-            <button onclick="startMatches()" id="launchBtn" class="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold py-2.5 rounded-xl shadow-lg shadow-blue-500/20 text-sm transition">
-              🚀 Launch BR Matches
-            </button>
-            <button onclick="stopAutoLoop()" id="stopLoopBtn" class="hidden px-3 bg-red-900/60 hover:bg-red-800 text-red-300 border border-red-700/50 text-xs font-semibold rounded-xl transition">
-              ⏹ Stop Loop
-            </button>
-          </div>
-        </div>
-
-        <!-- Account Generator Card -->
-        <div id="guestGenCard" class="bg-gray-900/80 p-5 rounded-2xl border border-gray-800 space-y-3.5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-md font-bold text-gray-200 flex items-center gap-2">
-              <span>👤</span> Guest Generator
-            </h2>
-            <span class="text-xs bg-cyan-500/10 text-cyan-400 px-2 py-0.5 rounded border border-cyan-500/20 font-semibold">Fast Gen</span>
-          </div>
-
-          <!-- Ban / Glory Warning Notice -->
-          <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 space-y-1">
-            <div class="flex items-center gap-1.5 font-semibold text-amber-400 text-xs">
-              <span>⚠️</span> <span>Guest Account Warning</span>
-            </div>
-            <p class="text-[11px] text-amber-300/80 leading-relaxed">
-              Guest accounts par ban risk rehta hai aur match mein <b>Glory kam milti hai</b>. High glory aur safe rank push ke liye real/bound accounts use karein.
-            </p>
-          </div>
-
-          <div class="grid grid-cols-3 gap-2 sm:gap-3">
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-gray-300">Count</label>
-              <input type="number" id="genCount" value="4" min="1" max="20" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-2.5 py-2 text-sm text-gray-200 focus:outline-none focus:border-cyan-500 font-mono">
-            </div>
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-gray-300">Region</label>
-              <select id="genRegion" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-2 py-2 text-xs text-gray-200 focus:outline-none focus:border-cyan-500 font-semibold">
-                <option value="IND" selected>IND</option>
-                <option value="BD">BD</option>
-                <option value="PK">PK</option>
-                <option value="SG">SG</option>
-                <option value="ID">ID</option>
-                <option value="TH">TH</option>
-                <option value="ME">ME</option>
-                <option value="BR">BR</option>
-                <option value="NA">NA</option>
-                <option value="EUROPE">EU</option>
-              </select>
-            </div>
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-gray-300">Prefix</label>
-              <input type="text" id="genName" value="Guest" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-2.5 py-2 text-sm text-gray-200 focus:outline-none focus:border-cyan-500 font-mono">
-            </div>
-          </div>
-          <button id="btnGenGuest" onclick="generateAccounts()" class="w-full bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 disabled:opacity-50 text-white font-semibold py-2.5 rounded-xl shadow-lg shadow-cyan-500/20 text-sm transition flex items-center justify-center gap-2 cursor-pointer">
-            <span>⚡</span> <span>Generate Guest Accounts</span>
-          </button>
-        </div>
-
-        <!-- Quick Add Account (Split UID & Password) -->
-        <div id="addAccountCard" class="bg-gray-900/80 p-5 rounded-2xl border border-gray-800 space-y-3.5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-md font-bold text-gray-200 flex items-center gap-2">
-              <span>➕</span> Add Account
-            </h2>
-            <div class="flex space-x-1 text-[11px]">
-              <button onclick="switchAddMode('split')" id="tabSplitBtn" class="px-2.5 py-0.5 rounded bg-indigo-600 text-white font-medium">Split</button>
-              <button onclick="switchAddMode('raw')" id="tabRawBtn" class="px-2.5 py-0.5 rounded bg-gray-800 text-gray-400 hover:text-gray-200 font-medium">Raw Line</button>
-            </div>
-          </div>
-
-          <!-- Split Mode: UID & Password inputs separated -->
-          <div id="addModeSplit" class="space-y-2.5">
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-gray-300 flex justify-between">
-                <span>Account UID</span>
-                <span class="text-[10px] text-gray-500">Game UID / ID</span>
-              </label>
-              <input type="text" id="newAccUid" placeholder="e.g. 8523618593" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-3 py-2 text-xs font-mono text-gray-200 focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-gray-300 flex justify-between">
-                <span>Account Password / Token</span>
-                <span class="text-[10px] text-gray-500">Auth Token</span>
-              </label>
-              <input type="text" id="newAccPwd" placeholder="e.g. EE30498AB07C857F346AE..." class="w-full bg-gray-950 border border-gray-700 rounded-xl px-3 py-2 text-xs font-mono text-gray-200 focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-gray-300">Server Region</label>
-              <select id="newAccRegion" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-indigo-500">
-                <option value="IND" selected>IND (India)</option>
-                <option value="BD">BD (Bangladesh)</option>
-                <option value="SG">SG (Singapore)</option>
-                <option value="PK">PK (Pakistan)</option>
-                <option value="NA">NA (North America)</option>
-                <option value="BR">BR (Brazil)</option>
-              </select>
-            </div>
-
-            <button id="btnAddAccSplit" onclick="addAccountSplit()" class="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 text-white font-medium py-2 rounded-xl text-xs transition shadow-md shadow-indigo-600/20 cursor-pointer flex items-center justify-center gap-1.5">
-              💾 Save Account to accs.txt
-            </button>
-          </div>
-
-          <!-- Raw Line Mode -->
-          <div id="addModeRaw" class="hidden space-y-2.5">
-            <p class="text-[11px] text-gray-400">Paste raw line(s) in format <code>UID|PASSWORD||IND||||||4</code>:</p>
-            <textarea id="newAccountLine" rows="3" placeholder="UID|PASSWORD||IND||||||4" class="w-full bg-gray-950 border border-gray-700 rounded-xl p-2.5 text-xs font-mono text-gray-200 focus:outline-none focus:border-indigo-500"></textarea>
-            <button onclick="addAccountRaw()" class="w-full bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium py-2 rounded-xl text-xs transition">
-              Save Raw Line(s)
-            </button>
-          </div>
-
-          <div id="addAccStatus" class="text-[11px] text-center min-h-[14px]"></div>
-        </div>
-
         <!-- Telegram Alerts Card (Optional) -->
         <div id="telegramCard" class="bg-gray-900/80 p-5 rounded-2xl border border-gray-800 space-y-3">
           <div class="flex items-center justify-between cursor-pointer select-none" onclick="toggleTelegramCard()">
@@ -566,29 +407,7 @@ HTML_PAGE = """<!DOCTYPE html>
       <!-- Right Column: Live Terminal & Accounts -->
       <div class="space-y-6 lg:col-span-2">
         
-        <!-- Live Terminal Window -->
-        <div class="bg-gray-950 rounded-2xl border border-gray-800 shadow-2xl overflow-hidden flex flex-col h-[460px]">
-          <div class="bg-gray-900 px-4 py-2.5 border-b border-gray-800 flex items-center justify-between">
-            <div class="flex items-center space-x-2">
-              <span class="w-3 h-3 rounded-full bg-red-500/80"></span>
-              <span class="w-3 h-3 rounded-full bg-yellow-500/80"></span>
-              <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
-              <span class="text-xs text-gray-400 font-mono ml-2">live-console.log</span>
-            </div>
-            <button onclick="clearConsole()" class="text-xs text-gray-400 hover:text-gray-200 transition">
-              Clear Logs
-            </button>
-          </div>
-          <div id="consoleOutput" class="flex-1 p-4 overflow-y-auto terminal-scroll mono text-xs leading-relaxed space-y-1 text-emerald-400 bg-gray-950 select-text">
-            <div class="text-gray-500">--- Live Terminal Output Ready ---</div>
-          </div>
-          <form onsubmit="event.preventDefault(); addConsoleNote();" class="border-t border-gray-800 bg-gray-900 p-2 flex gap-2">
-            <input type="text" id="consoleNoteInput" autocomplete="off" placeholder="Logs mein kuch likho..." class="flex-1 min-w-0 bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 placeholder:text-gray-600 mono focus:outline-none focus:border-emerald-500">
-            <button type="submit" class="shrink-0 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">Send</button>
-          </form>
-        </div>
-
-                <!-- Saved Accounts List -->
+        <!-- Saved Accounts List -->
         <div class="bg-gray-900/80 p-5 rounded-2xl border border-gray-800 space-y-3.5">
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div>
@@ -843,6 +662,7 @@ HTML_PAGE = """<!DOCTYPE html>
     let currentAccountList = [];
 
     function appendLog(line) {
+      if (!consoleBox) return;
       const el = document.createElement('div');
       el.textContent = line;
       consoleBox.appendChild(el);
@@ -1400,7 +1220,6 @@ HTML_PAGE = """<!DOCTYPE html>
       if (window.location.hash === '#adminUserManagementCard') {
         setTimeout(focusUserManagement, 300);
       }
-      connectSSE();
       fetchAccounts();
       setInterval(checkStatus, 3000);
       checkStatus();
@@ -2167,15 +1986,10 @@ def create_app():
 
     app.router.add_get("/api/status", status_handler)
     app.router.add_get("/api/accounts", accounts_get_handler)
-    app.router.add_post("/api/accounts", accounts_post_handler)
     app.router.add_delete("/api/accounts", accounts_delete_handler)
     app.router.add_post("/api/accounts/clean", accounts_clean_handler)
     app.router.add_post("/api/telegram/notify", telegram_notify_handler)
-    app.router.add_post("/api/console/note", console_note_handler)
-    app.router.add_post("/api/run/matches", run_matches_handler)
-    app.router.add_post("/api/run/generate", run_generate_handler)
     app.router.add_post("/api/run/stop", run_stop_handler)
-    app.router.add_get("/api/logs/stream", sse_logs_handler)
     return app
 
 if __name__ == "__main__":
