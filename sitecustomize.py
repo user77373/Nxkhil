@@ -22,11 +22,16 @@ for _name in ("join_fix.py", "panel_fix.py", "gen_fix.py"):
     if not os.path.exists(_p):
         continue
     try:
-        compile(open(_p, "r", encoding="utf-8", errors="replace").read(), _p, "exec")
+        _src = open(_p, "r", encoding="utf-8", errors="replace").read()
+        if "def apply" not in _src:
+            raise ValueError("missing apply")
+        compile(_src, _p, "exec")
     except Exception:
         try:
             _raw = open(_p, "r", encoding="utf-8", errors="replace").read()
             _dec = base64.b64decode("".join(_raw.split())).decode("utf-8")
+            if "def apply" not in _dec:
+                raise ValueError("decoded file invalid")
             open(_p, "w", encoding="utf-8").write(_dec)
             print("[FIX] repaired corrupted %s" % _name, flush=True)
         except Exception as _e:
