@@ -315,7 +315,7 @@
         <div class="card">
           <h3>Admin Settings (FamPay Gateway)</h3>
           <div class="sub">Configure FamPay gateway & pricing. Only admins.</div>
-          <input id="s_base" placeholder="FamPay Base URL (default https://fam.aryanispe.in)">
+          <input id="s_base" placeholder="FamPay Base URL (default https://famgateway.in)">
           <input id="s_key" placeholder="FamPay API Key" type="password">
           <input id="s_gmail" placeholder="FamPay Gmail">
           <input id="s_upi" placeholder="FamPay UPI ID">
@@ -503,8 +503,10 @@ async function addFund(){
   if(status>=400 || !data.ok){ toast(data.error||'Failed'); return; }
   const order=data.order;
   fundOrderId=order.order_id;
-  document.getElementById('fundQr').src=order.qr_url;
-  document.getElementById('fundCheckout').href=order.checkout_url;
+  const qrEl=document.getElementById('fundQr');
+  if(order.qr_url){ qrEl.src=order.qr_url; qrEl.parentElement.style.display=''; }
+  else { qrEl.removeAttribute('src'); qrEl.parentElement.style.display='none'; }
+  document.getElementById('fundCheckout').href=order.checkout_url||order.payment_url||'#';
   document.getElementById('fundInfo').textContent='Order '+order.order_id+' • Payable ₹'+order.payable_amount;
   document.getElementById('fundStatus').textContent='Waiting for payment...';
   document.getElementById('fundModal').classList.add('show');
@@ -524,6 +526,9 @@ async function pollFund(){
   } else if(data.status==='expired'){
     clearInterval(fundPollTimer); fundPollTimer=null;
     toast('Order expired');
+  } else if(data.status==='failed'){
+    clearInterval(fundPollTimer); fundPollTimer=null;
+    toast('Payment failed');
   }
 }
 function closeFundModal(){
