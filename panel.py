@@ -419,64 +419,241 @@ STATE = PanelState()
 # ---------------------------------------------------------------------------
 import urllib.request
 import urllib.error
+import urllib.parse
+
+FAMPAY_DEFAULT_BASE = "https://famgateway.in"
+FAMPAY_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+_KEY_PREFIXES = (
+    "Bearer ", "bearer ", "X-Api-Key:", "x-api-key:", "X-API-KEY:",
+    "x-api-key=", "api_key=", "API_KEY=",
+)
+
+
+def clean_fampay_key(raw) -> str:
+    """Normalize an API key pasted from a dashboard or a message."""
+    value = str(raw or "").strip().strip('"\'`')
+    changed = True
+    while changed:
+        changed = False
+        for prefix in _KEY_PREFIXES:
+            if value.startswith(prefix):
+                value = value[len(prefix):].strip().strip('"\'`')
+                changed = True
+                break
+    return value
+
+
+def fampay_api_key() -> str:
+    """DB key first, then environment variable."""
+    stored = get_setting("fampay_api_key", "")
+    env_key = os.environ.get("FAMGATEWAY_API_KEY") or os.environ.get("FAMPAY_API_KEY") or ""
+    return clean_fampay_key(stored or env_key)
 
 
 def fampay_base() -> str:
-    b = (get_setting("fampay_base_url", "https://famgateway.in") or "").strip().rstrip("/")
+    b = (get_setting("fampay_base_url", FAMPAY_DEFAULT_BASE) or "").strip().rstrip("/")
     if not b or "aryanispe.in" in b:
-        b = "https://famgateway.in"
+        b = FAMPAY_DEFAULT_BASE
     if not b.lower().startswith("http"):
         b = "https://" + b
     return b
 
 
-def fampay_create_order(amount: float, customer_name: str = "") -> dict:
-    base = fampay_base()
-    api_key = get_setting("fampay_api_key", "")
-    url = base + "/api/create-order"
-    payload = {"amount": amount, "api_key": api_key, "customer_name": customer_name}
-    data = json.dumps(payload).encode()
-    req = urllib.request.Request(url, data=data, headers={
-        "Content-Type": "application/json",
-        "X-Api-Key": api_key,
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.loads(resp.read().decode())
-    except urllib.error.HTTPError as e:
+def _fampay_abs(url) -> str:
+    """Make a returned QR/checkout link absolute."""
+    url = str(url or "").strip()
+    if url.startswith("//"):
+        return "https:" + url
+    if url and not url.lower().startswith("http"):
+        return fampay_base() + "/" + url.lstrip("/")
+    return url
+
+
+def _fampay_nested(data) -> dict:
+    if isinstance(data, dict) and isinstance(data.get("data"), dict):
+        return data["data"]
+    return data if isinstance(data, dict) else {}
+
+
+def _fampay_status(data) -> str:
+    if not isinstance(data, dict):
+        return ""
+    nested = _fampay_nested(data)
+    raw = (data.get("status") or nested.get("status")
+           or data.get("payment_status") or nested.get("payment_status"))
+    return str(raw or "").strip().lower()
+
+
+def _fampay_message(data, http_status: int) -> str:
+    if isinstance(data, dict):
+        nested = _fampay_nested(data)
+        msg = data.get("message") or data.get("error") or nested.get("message")
+        if msg:
+            return str(msg)
+    if http_status == 401:
+        return "FamGateway ne API key reject ki (HTTP 401). Admin Settings me FamGateway dashboard ki active API Key dalein."
+    if http_status == 403:
+        return "FamGateway account ya API access blocked hai (HTTP 403)."
+    if http_status == 404:
+        return "FamGateway endpoint ya order nahi mila (HTTP 404). Base URL check karein."
+    if http_status == 408:
+        return "FamGateway payment session expire ho gaya (HTTP 408)."
+    if http_status == 429:
+        return "FamGateway rate limit. Kuch second baad try karein (HTTP 429)."
+    return "FamGateway HTTP %s." % http_status
+
+
+def _fampay_request(method: str, path: str, api_key: str, json_payload=None, params=None, timeout: int = 20):
+    """Call FamGateway. Try header, bearer, body and query auth; retry only on 401."""
+    api_key = clean_fampay_key(api_key)
+    url = path if path.lower().startswith("http") else fampay_base() + path
+    # Cloudflare (error 1010) blocks the default python-urllib user agent
+    base_headers = {"Accept": "application/json", "User-Agent": FAMPAY_UA}
+    if json_payload is not None:
+        base_headers["Content-Type"] = "application/json"
+    query = dict(params or {})
+    attempts = [
+        ("header", {**base_headers, "X-Api-Key": api_key}, json_payload, dict(query)),
+        ("bearer", {**base_headers, "Authorization": "Bearer " + api_key}, json_payload, dict(query)),
+    ]
+    if json_payload is not None:
+        body_with_key = dict(json_payload)
+        body_with_key["api_key"] = api_key
+        attempts.append(("body", dict(base_headers), body_with_key, dict(query)))
+    query_with_key = dict(query)
+    query_with_key["api_key"] = api_key
+    attempts.append(("query", dict(base_headers), json_payload, query_with_key))
+
+    last_status, last_data = 0, {}
+    saved_401 = None
+    for index, (_mode, headers, body, request_params) in enumerate(attempts):
+        final_url = url
+        if request_params:
+            sep = "&" if "?" in final_url else "?"
+            final_url = final_url + sep + urllib.parse.urlencode(request_params)
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(final_url, data=data, headers=headers, method=method.upper())
         try:
-            return json.loads(e.read().decode())
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_text = resp.read().decode()
+                status_code = resp.status
+        except urllib.error.HTTPError as e:
+            try:
+                raw_text = e.read().decode()
+            except Exception:
+                raw_text = ""
+            status_code = e.code
+        except Exception as e:
+            return 0, {"status": "error", "message": "FamGateway connection error: %s" % e}
+        try:
+            parsed = json.loads(raw_text) if raw_text else {}
         except Exception:
-            return {"status": "error", "message": str(e)}
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+            parsed = {"raw_text": raw_text[:1000]}
+        last_status, last_data = status_code, parsed
+        if status_code == 401:
+            # keep the clear "invalid api_key" answer, a later 403 means nothing
+            if saved_401 is None:
+                saved_401 = (status_code, parsed)
+            continue
+        if status_code == 403 and saved_401 is not None:
+            continue
+        return status_code, parsed
+    return saved_401 or (last_status, last_data)
+
+
+def fampay_create_order(amount: float, customer_name: str = "", customer_phone: str = "",
+                        description: str = "Wallet Topup") -> dict:
+    api_key = fampay_api_key()
+    if not api_key:
+        return {"status": "error",
+                "message": "FamPay API key set nahi hai. Admin Settings me FamGateway API Key dalein."}
+    try:
+        amount = round(float(amount), 2)
+    except (TypeError, ValueError):
+        return {"status": "error", "message": "Amount galat hai."}
+    if amount <= 0:
+        return {"status": "error", "message": "Amount zero se bada hona chahiye."}
+    payload = {
+        "amount": amount,
+        "customer_name": str(customer_name or "Customer")[:100],
+        "customer_phone": str(customer_phone or "")[:20],
+        "description": str(description or "Wallet Topup")[:120],
+    }
+    http_status, data = _fampay_request("POST", "/api/create-order", api_key, json_payload=payload, timeout=20)
+    if http_status < 200 or http_status >= 300:
+        return {"status": "error", "message": _fampay_message(data, http_status),
+                "http_status": http_status, "raw": data}
+    if not isinstance(data, dict):
+        return {"status": "error", "message": "FamGateway ne galat response diya."}
+    result = _fampay_nested(data)
+    status = _fampay_status(data)
+    if status not in ("success", "created", "pending"):
+        return {"status": "error", "message": _fampay_message(data, http_status), "raw": data}
+    order_id = result.get("order_id") or result.get("orderId") or data.get("order_id")
+    payment_url = result.get("checkout_url") or result.get("payment_url") or result.get("qr_url")
+    if not order_id:
+        return {"status": "error", "message": "FamGateway ne order_id nahi diya.", "raw": data}
+    if not payment_url:
+        return {"status": "error", "message": "FamGateway ne QR ya checkout link nahi diya.", "raw": data}
+    return {
+        "status": "success",
+        "order_id": str(order_id),
+        "qr_url": _fampay_abs(result.get("qr_url") or ""),
+        "checkout_url": _fampay_abs(result.get("checkout_url") or payment_url),
+        "payment_url": _fampay_abs(result.get("payment_url") or payment_url),
+        "upi_intent": result.get("upi_intent") or "",
+        "payable_amount": result.get("payable_amount") or result.get("amount") or amount,
+        "raw": data,
+    }
 
 
 def fampay_verify_order(order_id: str) -> dict:
-    base = fampay_base()
-    api_key = get_setting("fampay_api_key", "")
-    url = f"{base}/api/verify-order.php?api_key={api_key}&order_id={order_id}"
-    req = urllib.request.Request(url, headers={"X-Api-Key": api_key})
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.loads(resp.read().decode())
-    except urllib.error.HTTPError as e:
-        try:
-            return json.loads(e.read().decode())
-        except Exception:
-            return {"status": "error", "message": str(e)}
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+    """Server-side status check from FamGateway."""
+    api_key = fampay_api_key()
+    order_id = str(order_id or "").strip()
+    if not api_key:
+        return {"status": "error", "message": "FamPay API key set nahi hai."}
+    if not order_id:
+        return {"status": "error", "message": "order_id missing hai."}
+    http_status, data = _fampay_request("GET", "/api/verify-order.php", api_key,
+                                        params={"order_id": order_id}, timeout=15)
+    if http_status < 200 or http_status >= 300:
+        return {"status": "error", "message": _fampay_message(data, http_status),
+                "http_status": http_status, "raw": data}
+    if not isinstance(data, dict):
+        return {"status": "error", "message": "FamGateway ne galat verify response diya."}
+    status = _fampay_status(data)
+    nested = _fampay_nested(data)
+    if status in ("success", "paid", "completed", "confirmed"):
+        return {"status": "success", "data": nested, "raw": data}
+    if status in ("pending", "processing", "initiated", "created", "awaiting_payment"):
+        return {"status": "pending", "data": nested, "raw": data}
+    if status in ("expired", "failed", "cancelled", "canceled", "error", "not_found"):
+        return {"status": "expired" if status == "expired" else "failed",
+                "message": data.get("message") or status, "raw": data}
+    return {"status": "pending", "message": data.get("message") or "Payment abhi confirm nahi hua.", "raw": data}
 
 
 def fampay_checkout_status(order_id: str) -> dict:
+    """Extra status check used as a fallback when verify-order does not answer."""
     base = fampay_base()
-    url = f"{base}/api/checkout-status.php?order_id={order_id}"
+    url = "%s/api/checkout-status.php?%s" % (base, urllib.parse.urlencode({"order_id": order_id}))
     try:
-        with urllib.request.urlopen(url, timeout=20) as resp:
-            return json.loads(resp.read().decode())
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": FAMPAY_UA})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode() or "{}")
     except Exception as e:
         return {"status": "error", "message": str(e)}
+    if not isinstance(data, dict):
+        return {"status": "error", "message": "invalid response"}
+    status = _fampay_status(data)
+    if status in ("paid", "completed", "confirmed"):
+        status = "success"
+    elif status not in ("success", "pending", "processing", "initiated", "created",
+                        "awaiting_payment", "expired", "failed", "cancelled", "canceled"):
+        status = "pending"
+    nested = _fampay_nested(data)
+    return {"status": status, "utr": data.get("utr") or nested.get("utr"), "raw": data}
 
 
 # ---------------------------------------------------------------------------
@@ -664,21 +841,30 @@ async def handle_fund_create(request):
     except Exception:
         amount = 0
     if amount <= 0:
-        return fail("Invalid amount")
+        return fail("Amount galat hai")
     res = fampay_create_order(amount, u["username"])
     if res.get("status") != "success":
-        msg = res.get("message") or res.get("error") or "Order creation failed"
+        msg = res.get("message") or res.get("error") or "Order create nahi hua"
         if str(res.get("status")).lower() in ("unauthorized", "forbidden") or "api_key" in str(msg).lower():
             msg = "FamPay API key galat ya missing hai. Admin Settings me sahi API key dalein."
         return fail(msg)
-    data = res.get("data", {})
-    order_id = data.get("order_id")
+    order_id = res.get("order_id")
+    if not order_id:
+        return fail("FamGateway ne order_id nahi diya")
+    order = {
+        "order_id": order_id,
+        "qr_url": res.get("qr_url") or "",
+        "checkout_url": res.get("checkout_url") or res.get("payment_url") or "",
+        "payment_url": res.get("payment_url") or "",
+        "upi_intent": res.get("upi_intent") or "",
+        "payable_amount": res.get("payable_amount") or amount,
+    }
     conn = db_conn()
     conn.execute("INSERT INTO orders (user_id, order_id, amount, status, created_at) VALUES (?,?,?,?,?)",
                  (u["id"], order_id, amount, "pending", now_str()))
     conn.commit()
     conn.close()
-    return ok(order=data)
+    return ok(order=order)
 
 
 async def handle_fund_status(request):
@@ -691,25 +877,30 @@ async def handle_fund_status(request):
     if not row:
         conn.close()
         return fail("Order not found", 404)
-    # check status
-    st = fampay_checkout_status(order_id)
-    status = st.get("status", "pending")
-    utr = st.get("utr")
     credited = bool(row["credited"])
-    if status == "success" and not credited:
-        # verify server-side
-        v = fampay_verify_order(order_id)
-        vstatus = v.get("status") or (v.get("data", {}) or {}).get("status")
-        if vstatus == "success":
-            amt = float(row["amount"])
-            credit_wallet(u["id"], amt)
-            conn.execute("UPDATE orders SET status='success', utr=?, credited=1 WHERE id=?", (utr, row["id"]))
-            conn.commit()
-            credited = True
-    else:
-        if status in ("success", "pending", "expired"):
-            conn.execute("UPDATE orders SET status=? WHERE id=?", (status, row["id"]))
-            conn.commit()
+    if credited:
+        conn.close()
+        return web.json_response({"status": "success", "utr": row["utr"], "credited": True, "order_id": order_id})
+
+    # verify-order is the authority; checkout-status is only a fallback
+    v = fampay_verify_order(order_id)
+    status = v.get("status") or "pending"
+    utr = None
+    if status == "error":
+        st = fampay_checkout_status(order_id)
+        status = st.get("status") or "pending"
+        utr = st.get("utr")
+        if status in ("success", "paid", "completed", "confirmed"):
+            status = "success"
+    if status == "success":
+        amt = float(row["amount"])
+        credit_wallet(u["id"], amt)
+        conn.execute("UPDATE orders SET status='success', utr=?, credited=1 WHERE id=?", (utr, row["id"]))
+        conn.commit()
+        credited = True
+    elif status in ("pending", "expired", "failed"):
+        conn.execute("UPDATE orders SET status=? WHERE id=?", (status, row["id"]))
+        conn.commit()
     conn.close()
     return web.json_response({"status": status, "utr": utr, "credited": credited, "order_id": order_id})
 
@@ -735,7 +926,11 @@ async def handle_admin_settings_post(request):
     if not isinstance(settings, dict):
         return fail("invalid")
     for k, v in settings.items():
-        set_setting(str(k), str(v))
+        key = str(k)
+        value = str(v)
+        if key == "fampay_api_key":
+            value = clean_fampay_key(value)
+        set_setting(key, value)
     return ok()
 
 
