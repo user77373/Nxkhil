@@ -169,7 +169,7 @@ def apply(main3):
                 except Exception:
                     pass
                 ad = await main3.process_account_uid_pass(
-                    uid, password, region_hint=region_override)
+                    uid, password, region_hint=None)
                 if ad == "BANNED":
                     mark_banned(uid)
                     main3.print_error(
