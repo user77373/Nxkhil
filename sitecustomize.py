@@ -14,6 +14,23 @@ If anything fails, the panel still starts with its normal generator.
 import builtins
 import os
 import sys
+import base64
+
+# Repair any module file that was accidentally stored as base64 text (a bad commit).
+for _name in ("join_fix.py", "panel_fix.py", "gen_fix.py"):
+    _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), _name)
+    if not os.path.exists(_p):
+        continue
+    try:
+        compile(open(_p, "r", encoding="utf-8", errors="replace").read(), _p, "exec")
+    except Exception:
+        try:
+            _raw = open(_p, "r", encoding="utf-8", errors="replace").read()
+            _dec = base64.b64decode("".join(_raw.split())).decode("utf-8")
+            open(_p, "w", encoding="utf-8").write(_dec)
+            print("[FIX] repaired corrupted %s" % _name, flush=True)
+        except Exception as _e:
+            print("[FIX] could not repair %s: %s" % (_name, _e), flush=True)
 
 _real_import = builtins.__import__
 _applied = [False]
