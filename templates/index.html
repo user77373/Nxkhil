@@ -456,24 +456,53 @@ async function refreshState(){
       <td>${l.status==='running'?`<button class="btn sm danger" onclick="stopLaunch('${l.name||''}')">Stop</button>`:'-'}</td>`;
     tbody.appendChild(tr);
   });
-  // launch price
-  // fetch settings not exposed to user; leave default
 }
 
 async function launchBot(){
   const guild=document.getElementById('guildUid').value.trim();
   const msg=document.getElementById('launchMsg');
+  const btn=document.getElementById('launchBtn');
   msg.textContent='';
+  if(!guild){ msg.textContent='Guild UID dalein'; msg.style.color='var(--danger)'; return; }
+  btn.disabled=true;
   const {status,data}=await api('/api/bot/launch',{method:'POST',body:JSON.stringify({guild_id:guild,region:'BD'})});
   if(status>=400 || !data.ok){
     msg.textContent=data.error||'Failed'; msg.style.color='var(--danger)'; toast(data.error||'Failed');
+    btn.disabled=false;
     if(data.insufficient_balance || /insufficient/i.test(data.error||'')){ openAddFund(); }
     return;
   }
-  msg.textContent='Launched (pid '+data.pid+')'; msg.style.color='var(--success)';
-  toast('Bot launched');
-  document.getElementById('stopBtn').disabled=false;
-  refreshState();
+  const name=data.name;
+  msg.style.color='var(--muted)';
+  msg.textContent=data.message||'Shuru ho raha hai...';
+  await watchLaunch(name, msg, btn);
+}
+
+async function watchLaunch(name, msg, btn){
+  for(let i=0;i<180;i++){
+    await new Promise(r=>setTimeout(r,2000));
+    const {status,data}=await api('/api/bot/launch/status?name='+encodeURIComponent(name));
+    if(status>=400 || !data.ok) continue;
+    const job=data.job||{};
+    if(job.message) msg.textContent=job.message;
+    if(job.done){
+      if(job.ok){
+        msg.style.color='var(--success)';
+        toast('Success');
+        document.getElementById('stopBtn').disabled=false;
+        refreshState();
+      } else {
+        msg.style.color='var(--danger)';
+        msg.textContent=job.error||'Failed';
+        toast(job.error||'Failed');
+      }
+      if(btn) btn.disabled=false;
+      return;
+    }
+  }
+  msg.style.color='var(--danger)';
+  msg.textContent='Time out — bot logs dekhein';
+  if(btn) btn.disabled=false;
 }
 
 async function stopSelected(){
