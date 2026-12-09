@@ -1,27 +1,8 @@
-"""Guild join fixes, loaded by sitecustomize.py for the panel and every worker.
-
-Why the join failed in the logs:
-  * ONE banned account stopped its whole worker, so the launch died before the
-    join.
-  * The panel forces region "BD", and that value replaced the real region of the
-    account. The join then went to the wrong game server (401 / clan not found).
-  * RequestJoinClan HTTP 200 means only "request accepted", not "joined". The
-    panel must wait for every account to report a terminal result.
-  * The clan_state cache made accounts skip re-joining, so stale "joined"
-    records produced false success.
-
-What this module does:
-  1. A banned account is recorded and skipped. The other accounts keep going.
-  2. The account keeps the region that its login returned.
-  3. The join tries the server picked in the panel first, then the account's
-     own server, then the other game servers.
-  4. The response body of RequestJoinClan is logged for diagnosis.
-  5. The stale clan_state cache is disabled, so accounts always attempt join.
-  6. Banned UIDs are saved, and the panel will not pick them again.
-"""
-
-import asyncio
 import os
+import sys
+import time
+import re
+import asyncio
 
 _LOCK = None
 _BANNED = []
@@ -72,109 +53,58 @@ def apply(main3):
     main3._join_fix_on = True
 
     # Body-logging version of join_clan (replaces main3.join_clan).
-    _HDRS_TEMPLATE = None
+    original_join = getattr(main3, "join_clan", None)
 
-    async def _join_clan_logged(jwt_token, clan_id, region_hint=None, server_url=None):
+    async def join_clan(ad, uid, clan_id, region=None):
+        host = main3._host_for(region)
         try:
-            region = (str(region_hint or "").strip() or main3._get_region_from_jwt(jwt_token)).upper()
-            base_url = main3._normalize_server_url(server_url or main3._get_region_url(region), region)
-            payload = main3._create_clan_payload(clan_id)
-            if not payload:
-                return (False, "payload build failed")
-            hdrs = {'Expect': '100-continue', 'Authorization': 'Bearer %s' % jwt_token,
-                    'X-Unity-Version': '2018.4.12f1', 'X-GA': 'v1 1', 'ReleaseVersion': 'OB55',
-                    'Content-Type': 'application/octet-stream',
-                    'User-Agent': 'UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)',
-                    'Host': base_url.replace('https://', '').split('/')[0],
-                    'Connection': 'Keep-Alive', 'Accept-Encoding': 'gzip'}
-            r = await main3.client.post(base_url.rstrip('/') + '/RequestJoinClan',
-                                        headers=hdrs, content=payload, timeout=15.0)
-            body = ""
-            try:
-                body = (r.text or "").strip()[:200]
-            except Exception:
-                try:
-                    body = repr((r.content or b"")[:80])
-                except Exception:
-                    body = ""
-            print("[CLAN] Join status: %s | Region: %s | Host: %s | body=%s"
-                  % (r.status_code, region, base_url, body), flush=True)
-            if r.status_code == 200:
-                print("[CLAN] Join request sent for clan %s" % clan_id, flush=True)
-                return (True, "")
-            return (False, (r.text or body).strip()[:120])
-        except Exception as e:
-            print("[CLAN] Join error: %s" % e, flush=True)
-            return (False, str(e))
-
-    main3.join_clan = _join_clan_logged
-
-    orig_join = main3.join_clan
-
-    def _hosts(region_hint, server_url):
-        seen = []
-        reg = str(region_hint or "").upper()
+            ok, err = await main3._join_clan_impl(ad, uid, clan_id, host)
+        except Exception as exc:
+            ok, err = False, str(exc)
+        body = ""
         try:
-            jwt_reg = str(main3._get_region_from_jwt("") or "").upper()
+            body = str(getattr(main3, "_last_join_body", "") or "")
         except Exception:
-            jwt_reg = ""
-        panel_reg = str(getattr(main3, "PANEL_REGION", "") or "").upper()
-        order = []
-        for r in (panel_reg, reg, jwt_reg):
-            if r:
-                order.append((main3._get_region_url(r), r))
-        if server_url:
-            order.append((str(server_url).rstrip("/"), reg or jwt_reg))
-        for r in ("US", "BD", "IND"):
-            if r:
-                order.append((main3._get_region_url(r), r))
-        for host, r in order:
-            host = str(host or "").rstrip("/")
-            if host and host not in [h for h, _ in seen]:
-                seen.append((host, r))
-        return seen
-
-    async def join_clan(jwt_token, clan_id, region_hint=None, server_url=None):
-        global _CURRENT_UID
-        last = (False, "")
-        for host, reg in _hosts(region_hint, server_url):
+            body = ""
+        print("[CLAN] Join status: %s | body=%s" % (ok, body[:200]), flush=True)
+        low = (str(err) + " " + body).lower()
+        if ("already" in low and "other" in low) or "br_clan_already_in_other_clan" in low:
             try:
-                ok, err = await orig_join(jwt_token, clan_id,
-                                          region_hint=reg, server_url=host)
-            except Exception as exc:
-                ok, err = False, str(exc)
-            err_str = str(err or "")
-            low = err_str.lower()
-            # Account is already in a DIFFERENT clan -> cannot join this guild.
-            # Treat as unusable (banned) so panel generates a fresh account.
-            if "other_clan" in low or "other clan" in low:
-                try:
-                    mark_banned(_CURRENT_UID)
-                except Exception:
-                    pass
-                print("[BANNED] Account %s already in another clan - skipped"
-                      % (_CURRENT_UID,), flush=True)
-                return (False, "already in another clan - account unusable")
-            print("[JOIN] host=%s region=%s ok=%s %s"
-                  % (host, reg, ok, err_str[:80]), flush=True)
-            if ok:
-                return (True, err)
-            if "already" in low:
-                return (True, err)
-            last = (ok, err)
-        return last
+                global _CURRENT_UID
+                mark_banned(_CURRENT_UID or str(uid))
+            except Exception:
+                pass
+            print("[BANNED] %s already in another clan - skipped" % (_CURRENT_UID or uid,), flush=True)
+        return (ok, err)
+
+    # Patch _join_clan_impl to capture body. Wrap original if exists.
+    if hasattr(main3, "_join_clan_impl"):
+        _orig_impl = main3._join_clan_impl
+    else:
+        _orig_impl = None
+
+    async def _join_clan_impl(ad, uid, clan_id, host):
+        main3._last_join_body = ""
+        try:
+            res = await _orig_impl(ad, uid, clan_id, host) if _orig_impl else (False, "no impl")
+            return res
+        except Exception as exc:
+            main3._last_join_body = str(exc)
+            raise
+
+    if _orig_impl is not None:
+        main3._join_clan_impl = _join_clan_impl
 
     original_loop = main3.account_loop_guest
 
     async def account_loop_guest(uid, password, region_override=None,
                                  clan_override=None, group_id=None):
-        # Disable stale clan_state cache so accounts always attempt join.
         try:
             main3.CLAN_STATE_FILE = "/tmp"
         except Exception:
             pass
-        # Remember the server picked in the panel.
         main3.PANEL_REGION = str(region_override or "").upper()
+        _login_fails = 0
         while True:
             try:
                 main3.print_info("[LOGIN] Guest %s..." % uid)
@@ -194,13 +124,24 @@ def apply(main3):
                         pass
                     return
                 if not ad:
-                    main3.print_error("Login failed %s, retry 2s" % uid)
+                    _login_fails += 1
+                    main3.print_error("Login failed %s, retry 2s (fail %d/5)" % (uid, _login_fails))
                     try:
                         main3.bot_state.update_status(str(uid), "ERROR")
                     except Exception:
                         pass
+                    if _login_fails >= 5:
+                        mark_banned(uid)
+                        main3.print_error(
+                            "[BANNED] Account %s failed login 5x - marked dead, skipped" % uid)
+                        try:
+                            main3.bot_state.update_status(str(uid), "BANNED")
+                        except Exception:
+                            pass
+                        return
                     await asyncio.sleep(2)
                     continue
+                _login_fails = 0
                 if ad.get("account_id"):
                     main3.bot_state.register_account(
                         uid=str(ad["account_id"]),
@@ -234,6 +175,8 @@ def apply(main3):
             except Exception as exc:
                 main3.print_error("Error %s: %s, retry 1.5s" % (uid, exc))
                 await asyncio.sleep(1.5)
+
+    # Patch region_hint=None already applied above via process_account_uid_pass call.
 
     main3.join_clan = join_clan
     main3.account_loop_guest = account_loop_guest
