@@ -116,7 +116,7 @@ def init_db() -> None:
     );
     """)
     defaults = {
-        "fampay_base_url": "https://fam.aryanispe.in",
+        "fampay_base_url": "https://famgateway.in",
         "fampay_api_key": "",
         "fampay_gmail": "",
         "fampay_upi": "",
@@ -125,6 +125,8 @@ def init_db() -> None:
     }
     for k, v in defaults.items():
         c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
+    # old FamGateway domain is dead: move saved value to the live domain
+    c.execute("UPDATE settings SET value=? WHERE key='fampay_base_url' AND value LIKE '%aryanispe.in%'", ("https://famgateway.in",))
     conn.commit()
     # promote first user? handled on register if no admin exists
     conn.close()
@@ -420,9 +422,11 @@ import urllib.error
 
 
 def fampay_base() -> str:
-    b = get_setting("fampay_base_url", "https://fam.aryanispe.in").rstrip("/")
-    if not b:
-        b = "https://fam.aryanispe.in"
+    b = (get_setting("fampay_base_url", "https://famgateway.in") or "").strip().rstrip("/")
+    if not b or "aryanispe.in" in b:
+        b = "https://famgateway.in"
+    if not b.lower().startswith("http"):
+        b = "https://" + b
     return b
 
 
@@ -663,7 +667,10 @@ async def handle_fund_create(request):
         return fail("Invalid amount")
     res = fampay_create_order(amount, u["username"])
     if res.get("status") != "success":
-        return fail(res.get("message") or "Order creation failed")
+        msg = res.get("message") or res.get("error") or "Order creation failed"
+        if str(res.get("status")).lower() in ("unauthorized", "forbidden") or "api_key" in str(msg).lower():
+            msg = "FamPay API key galat ya missing hai. Admin Settings me sahi API key dalein."
+        return fail(msg)
     data = res.get("data", {})
     order_id = data.get("order_id")
     conn = db_conn()
