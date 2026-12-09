@@ -9,8 +9,8 @@ Why the join failed in the logs:
 What this module does:
   1. A banned account is recorded and skipped. The other accounts keep going.
   2. The account keeps the region that its login returned.
-  3. The join tries the account's own server first, then the other game
-     servers, so a guild on another server can still be found.
+  3. The join tries the server picked in the panel first, then the account's
+     own server, then the other game servers.
   4. Banned UIDs are saved, and the panel will not pick them again.
 """
 
@@ -75,10 +75,16 @@ def apply(main3):
             jwt_reg = str(main3._get_region_from_jwt("") or "").upper()
         except Exception:
             jwt_reg = ""
+        panel_reg = str(getattr(main3, "PANEL_REGION", "") or "").upper()
         order = []
+        # The server picked in the panel goes first, then the account's own
+        # server. A guild lives on one of those, so try the game servers last.
+        for r in (panel_reg, reg, jwt_reg):
+            if r:
+                order.append((main3._get_region_url(r), r))
         if server_url:
             order.append((str(server_url).rstrip("/"), reg or jwt_reg))
-        for r in (reg, jwt_reg, "US", "BD", "IND"):
+        for r in ("US", "BD", "IND"):
             if r:
                 order.append((main3._get_region_url(r), r))
         for host, r in order:
@@ -108,6 +114,8 @@ def apply(main3):
 
     async def account_loop_guest(uid, password, region_override=None,
                                  clan_override=None, group_id=None):
+        # Remember the server picked in the panel, so the guild join uses it.
+        main3.PANEL_REGION = str(region_override or "").upper()
         while True:
             try:
                 main3.print_info("[LOGIN] Guest %s..." % uid)
