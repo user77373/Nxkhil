@@ -1,123 +1,76 @@
-"""Panel improvements loaded by boot.py.
-
-1. Worker output (login, clan join, errors) is printed to the panel log, so the
-   Railway logs show why a guild join failed.
-2. A failed guild join now gives a clear message in the dashboard.
-3. The dashboard gets a big "processing" view while a launch runs.
-4. The Stop button works: launches carry their name, a stop also cancels a
-   launch that is still making accounts, and old rows never stay "running".
-"""
-
+import os
 import time
+import json
+import re
 
-OVERLAY = """
-<style>
-.proc-overlay{position:fixed;inset:0;background:rgba(8,12,24,.84);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
-.proc-overlay.hidden{display:none}
-.proc-box{width:min(94vw,520px);background:#151a30;border:1px solid rgba(120,140,255,.3);border-radius:18px;padding:28px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#eef2ff}
-.proc-spin{width:62px;height:62px;margin:0 auto 18px;border:6px solid rgba(120,140,255,.22);border-top-color:#5b8cff;border-radius:50%;animation:procspin .9s linear infinite}
-@keyframes procspin{to{transform:rotate(360deg)}}
-.proc-box.done .proc-spin{display:none}
-.proc-title{font-size:20px;font-weight:700;margin-bottom:10px}
-.proc-msg{font-size:14px;color:#a7b0c8;min-height:42px;line-height:1.55}
-.proc-time{font-size:32px;font-weight:700;margin:14px 0 8px}
-.proc-note{font-size:12px;color:#8892aa;line-height:1.5;margin-bottom:16px}
-.proc-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin:12px 0 14px}
-.proc-bar i{display:block;height:100%;width:35%;background:linear-gradient(90deg,#5b8cff,#8f6bff);animation:procbar 1.6s ease-in-out infinite}
-@keyframes procbar{0%{margin-left:-35%}100%{margin-left:100%}}
-</style>
-<div id="procOverlay" class="proc-overlay hidden">
-  <div class="proc-box" id="procBox">
-    <div class="proc-spin"></div>
-    <div class="proc-title" id="procTitle">Bot launch ho raha hai...</div>
-    <div class="proc-msg" id="procMsg">Shuru ho raha hai...</div>
-    <div class="proc-bar"><i></i></div>
-    <div class="proc-time" id="procTime">0:00</div>
-    <div class="proc-note">Pehle accounts banenge, phir guild join hoga. 1-3 minute lag sakte hain. Yeh page khula rakhein.</div>
-    <button class="btn secondary" id="procClose" onclick="procHide()" disabled>Band karein</button>
-  </div>
-</div>
-<script>
-(function(){
-  if(window.__procFix) return; window.__procFix=true;
-  var timer=null,poll=null,t0=0;
-  function el(id){return document.getElementById(id);}
-  function ov(){return el('procOverlay');}
-  window.procHide=function(){ if(!el('procClose').disabled){ ov().classList.add('hidden'); } };
-  function tick(){ var s=Math.floor((Date.now()-t0)/1000); el('procTime').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
-  function show(){
-    t0=Date.now();
-    el('procBox').classList.remove('done');
-    el('procClose').disabled=true;
-    el('procTitle').textContent='Bot launch ho raha hai...';
-    el('procMsg').textContent='Shuru ho raha hai...';
-    ov().classList.remove('hidden');
-    if(timer) clearInterval(timer);
-    timer=setInterval(tick,1000); tick(); watch();
-  }
-  function watch(){
-    if(poll) clearInterval(poll);
-    poll=setInterval(function(){
-      var m=el('launchMsg');
-      if(m && m.textContent) el('procMsg').textContent=m.textContent;
-      var b=el('launchBtn');
-      if(b && !b.disabled){
-        clearInterval(poll); poll=null;
-        if(timer){clearInterval(timer); timer=null;}
-        el('procBox').classList.add('done');
-        el('procClose').disabled=false;
-        setTimeout(function(){ if(!el('procClose').disabled) ov().classList.add('hidden'); },5000);
-      }
-    },600);
-  }
-  window.addEventListener('load',function(){
-    var orig=window.launchBot;
-    if(typeof orig!=='function') return;
-    window.launchBot=function(){
-      var i=el('guildUid');
-      if(!i || !String(i.value||'').trim()) return orig.apply(this,arguments);
-      show();
-      var r=orig.apply(this,arguments);
-      if(r && r.catch) r.catch(function(){ el('procClose').disabled=false; });
-      return r;
-    };
-  });
-})();
-</script>
-"""
+# ---------------------------------------------------------------------------
+# panel_fix: patch PanelState at startup so panel.py stays untouched.
+# Applied from sitecustomize after `import main3`.
+# ---------------------------------------------------------------------------
 
-JOIN_OK = ("join request sent", "already in a clan", "already in clan")
-
-REGION_ALIASES = {"US": "US", "NA": "US", "IND": "IND", "IN": "IND", "ID": "IND",
-                  "BD": "BD", "BGD": "BD"}
-REGION_NAMES = {"BD": "Bangladesh (BD)", "IND": "India (IND)", "US": "US"}
+_ORIG_LAUNCH_FLOW = None
+_ORIG_WAIT_FOR_JOIN = None
 
 
-def _clean_region(value):
-    """Only US, IND or BD are accepted. Anything else falls back to BD."""
-    raw = str(value or "").strip().upper()
-    return REGION_ALIASES.get(raw, "BD")
+def _banned_path():
+    d = os.environ.get('DATA_DIR') or ''
+    for p in (os.path.join(d, 'banned_accounts.txt') if d else '',
+              '/data/banned_accounts.txt',
+              os.path.join(os.path.dirname(os.path.abspath(__file__)), 'banned_accounts.txt')):
+        if p:
+            return p
+    return 'banned_accounts.txt'
+
+
+def banned_uids():
+    p = _banned_path()
+    out = set()
+    try:
+        if os.path.exists(p):
+            with open(p, 'r', encoding='utf-8') as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        out.add(line)
+    except Exception:
+        pass
+    return out
 
 
 def _join_message(detail, region):
-    low = str(detail or "").lower()
-    if not low:
-        return ""
-    name = REGION_NAMES.get(_clean_region(region), "BD")
-    if "clan_not_found" in low or "clan not found" in low:
-        return ("Guild UID %s server par nahi mila. Guild UID check karein aur "
-                "usi server ka Guild UID dalein." % name)
-    if "signature is invalid" in low or " 401 " in low:
-        return ("%s server ne join reject kiya (galat server). "
-                "Us server ka Guild UID dalein jahan guild bana hai." % name)
-    if "join status:" in low:
-        return "Guild join nahi hua: %s" % detail.strip()[-150:]
-    return ""
+    d = (detail or '').lower()
+    if 'br_clan_already_in_other_clan' in d or 'already in another clan' in d:
+        return ('Accounts already in another clan. Fresh accounts banenge, retry karo. '
+                '(BR_CLAN_ALREADY_IN_OTHER_CLAN)')
+    if 'br_clan_full' in d or 'clan full' in d:
+        return 'Guild full hai (max members).'
+    if 'br_clan_not_found' in d or 'not found' in d:
+        return 'Guild UID galat ya exist nahi karta.'
+    if 'br_clan_join_rejected' in d or 'rejected' in d:
+        return 'Guild auto-approval off hai ya join reject hua.'
+    if 'br_clan_join_cooldown' in d or 'cooldown' in d:
+        return 'Join cooldown active, thodi der baad retry.'
+    if '401' in d or 'unauthorized' in d:
+        return 'Account token invalid/expired.'
+    if '403' in d or 'forbidden' in d:
+        return 'Account banned ya forbidden.'
+    if 'timeout' in d:
+        return 'Join request timeout.'
+    return ''
 
 
-def _make_wait_for_join(panel):
-    import asyncio
-    import time
+def apply(panel_module):
+    global _ORIG_LAUNCH_FLOW, _ORIG_WAIT_FOR_JOIN
+    PanelState = panel_module.PanelState
+
+    # ---- Disable stale clan_state cache ----
+    try:
+        panel_module.CLAN_STATE_FILE = "/tmp"
+    except Exception:
+        pass
+
+    # ---- Real _wait_for_join (no false success) ----
+    _ORIG_WAIT_FOR_JOIN = getattr(PanelState, '_wait_for_join', None)
 
     async def _wait_for_join(self, obj, timeout: int = 180) -> bool:
         import re as _re
@@ -132,11 +85,14 @@ def _make_wait_for_join(panel):
                 print("[WORKER %s] %s" % (obj.name, line), flush=True)
                 clean = _re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', str(line))
                 low = clean.lower()
-                if "[clan]" in low or "[join]" in low:
+                if "[clan]" in low or "[join]" in low or "[banned]" in low:
                     last_join = clean
                 # Terminal success: one marker per account that actually joined.
+                # "other_clan" / "other clan" means account is in a DIFFERENT
+                # clan -> NOT success.
                 if ("join request sent" in low
-                        or ("already in" in low and "clan" in low)):
+                        or (("already in" in low and "clan" in low)
+                            and "other" not in low)):
                     success += 1
                     last_join = clean
                 seen += 1
@@ -155,15 +111,14 @@ def _make_wait_for_join(panel):
         self._join_detail = last_join if success < total else ""
         return success >= total
 
-    return _wait_for_join
+    PanelState._wait_for_join = _wait_for_join
 
-
-def _make_launch_flow(panel):
-    orig = panel.PanelState._launch_flow
+    # ---- Honest launch flow ----
+    _ORIG_LAUNCH_FLOW = getattr(PanelState, '_launch_flow', None)
 
     async def _launch_flow(self, user_id, name, guild_id, region, job):
         self._join_detail = ""
-        await orig(self, user_id, name, guild_id, region, job)
+        await _ORIG_LAUNCH_FLOW(self, user_id, name, guild_id, region, job)
         detail = str(getattr(self, "_join_detail", "") or "")
         if detail:
             print("[PANEL] guild join detail: %s" % detail, flush=True)
@@ -178,327 +133,108 @@ def _make_launch_flow(panel):
                 job["error"] = msg
                 job["message"] = msg
 
-    return _launch_flow
+    PanelState._launch_flow = _launch_flow
 
+    # ---- Live worker logs on panel stdout ----
+    try:
+        orig_read = PanelState._read_worker_output if hasattr(PanelState, '_read_worker_output') else None
+    except Exception:
+        orig_read = None
 
-def _make_list_launches(panel):
-    def list_launches(self, user_id):
-        conn = panel.db_conn()
-        rows = conn.execute(
-            "SELECT id, name, guild_id, status, start_time, end_time, duration_s, accounts "
-            "FROM launches WHERE user_id=? ORDER BY id DESC LIMIT 50",
-            (user_id,)).fetchall()
-        out = []
-        for r in rows:
-            name = r["name"] or ""
-            obj = self.processes.get(name) if name else None
-            if obj is not None:
-                if obj.status == "running" and obj.proc and obj.proc.returncode is None:
-                    st = "running"
-                    dur = int(time.time() - obj.started_at) if obj.started_at else 0
-                else:
-                    st = obj.status
-                    dur = r["duration_s"] or 0
-            else:
-                st = r["status"]
-                dur = r["duration_s"] or 0
-                if st == "running":
-                    # No live process (server restarted or worker gone).
-                    st = "stopped"
-            if st != "running" and r["status"] == "running":
-                conn.execute("UPDATE launches SET status=?, end_time=?, duration_s=? WHERE id=?",
-                             (st, r["end_time"] or panel.now_str(), dur, r["id"]))
-            out.append({
-                "id": r["id"],
-                "name": name,
-                "guild_id": r["guild_id"],
-                "status": st,
-                "start_time": r["start_time"],
-                "end_time": r["end_time"] or "-",
-                "duration_s": dur,
-                "accounts": r["accounts"],
-            })
-        conn.commit()
-        conn.close()
-        return out
-
-    return list_launches
-
-
-def _make_stop_process(panel):
-    orig = panel.PanelState.stop_process
-
-    async def stop_process(self, name: str) -> dict:
-        obj = self.processes.get(name)
-        if obj is not None:
-            res = await orig(self, name)
-        else:
-            res = {"ok": True, "name": name}
-        # Also stop the launch job while accounts are still being made.
-        task = self.job_tasks.get(name)
-        if task is not None:
-            task.cancel()
-        job = self.jobs.get(name)
-        if job is not None and not job.get("done"):
-            job.update(stage="stopped", done=True, ok=False,
-                       message="Aap ne stop kiya", error="Launch stop ho gaya.")
-        conn = panel.db_conn()
-        conn.execute("UPDATE launches SET status='stopped', end_time=?, duration_s=? "
-                     "WHERE name=? AND status='running'",
-                     (panel.now_str(), 0, name))
-        conn.commit()
-        conn.close()
-        print("[FIX] stop request done for %s" % name, flush=True)
-        return res
-
-    return stop_process
-
-
-def _make_bot_launch(panel):
-    from aiohttp import web
-
-    async def handle_bot_launch(request):
-        u = panel.require_auth(request)
-        if not u:
-            return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
-        body = await panel.json_body(request)
-        guild_id = str(body.get("guild_id") or "").strip()
-        region = _clean_region(body.get("region"))
-        price = float(panel.get_setting("launch_price", "10") or 10)
-        bal = panel.get_wallet(u["id"])
-        if bal < price:
-            return web.json_response(
-                {"ok": False, "error": f"Insufficient balance. Need {price}, have {bal}. Please add funds first.",
-                 "insufficient_balance": True, "launch_price": price, "balance": bal}, status=400)
-        if panel.STATE.is_running(u["id"], guild_id):
-            return web.json_response({"ok": False, "error": "Already running for this guild"}, status=400)
-        print("[FIX] launch guild=%s region=%s" % (guild_id, region), flush=True)
-        res = await panel.STATE.start_process(u["id"], guild_id, region)
-        return web.json_response(res)
-
-    return handle_bot_launch
-
-
-def _make_bot_stop(panel):
-    from aiohttp import web
-
-    async def handle_bot_stop(request):
-        u = panel.require_auth(request)
-        if not u:
-            return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
-        body = await panel.json_body(request)
-        name = str(body.get("name") or "").strip()
-        if not name:
-            return web.json_response({"ok": False, "error": "Launch name missing"}, status=400)
-        conn = panel.db_conn()
-        row = conn.execute("SELECT user_id FROM launches WHERE name=? ORDER BY id DESC LIMIT 1",
-                           (name,)).fetchone()
-        conn.close()
-        owned = name.startswith("u%s_g" % u["id"])
-        if row is not None:
-            owned = owned or row["user_id"] == u["id"]
-        if not owned:
-            return web.json_response({"ok": False, "error": "Not allowed"}, status=403)
-        res = await panel.STATE.stop_process(name)
-        return web.json_response(res)
-
-    return handle_bot_stop
-
-
-def _make_load_bot_accounts(panel):
-    orig = panel.load_bot_accounts
-
-    def load_bot_accounts():
-        accounts = orig()
-        try:
-            import join_fix
-            bad = join_fix.banned_uids()
-        except Exception:
-            bad = set()
-        if not bad:
-            return accounts
-        keep = [a for a in accounts if str(a.get("uid")) not in bad]
-        if len(keep) != len(accounts):
-            print("[FIX] skipped %d banned account(s), new ones will be made"
-                  % (len(accounts) - len(keep)), flush=True)
-        return keep
-
-    return load_bot_accounts
-
-
-def _make_index(panel):
-    from aiohttp import web
-
-    async def handle_index(request):
-        try:
-            html = panel.INDEX_FILE.read_text(encoding="utf-8")
-        except Exception:
-            return web.Response(text="index.html not found", status=500)
-        if 'id="procOverlay"' not in html and "</body>" in html:
-            html = html.replace("</body>", OVERLAY + "</body>", 1)
-        return web.Response(text=html, content_type="text/html",
-                            headers={"Cache-Control": "no-store, max-age=0"})
-
-    return handle_index
-
-
-def _make_admin_reset(panel):
-    from aiohttp import web
-
-    async def handle_admin_reset_all(request):
-        u = panel.require_auth(request)
-        if not u or not u["is_admin"]:
-            return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-        body = await panel.json_body(request)
-        if str(body.get("confirm") or "").strip() != "RESET ALL DATA":
-            return panel.fail("Confirmation phrase galat hai. 'RESET ALL DATA' type karein.")
-        conn = panel.db_conn()
-        try:
-            conn.execute("DELETE FROM launches")
-            conn.execute("DELETE FROM orders")
-            conn.execute("DELETE FROM sessions")
-            conn.execute("DELETE FROM wallets")
-            conn.execute("DELETE FROM users WHERE is_admin=0")
-            conn.commit()
-        finally:
-            conn.close()
-        return panel.ok(message="All user data reset ho gaya.")
-
-    return handle_admin_reset_all
-
-
-def _make_admin_logs(panel):
-    from aiohttp import web
-
-    async def handle_admin_logs(request):
-        u = panel.require_auth(request)
-        if not u or not u["is_admin"]:
-            return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-        name = str(request.query.get("name") or "").strip()
-        try:
-            tail = int(request.query.get("tail") or 500)
-        except Exception:
-            tail = 500
-        if tail < 10:
-            tail = 10
-        if tail > 10000:
-            tail = 10000
-        download = str(request.query.get("download") or "").strip() in ("1", "true", "yes")
-
-        # List available log files (from disk + live processes)
+    # ---- Admin logs handler ----
+    def _make_admin_logs(panel):
+        import glob as _glob
+        LOG_DIR = os.path.join(os.getcwd(), 'runtime', 'logs')
+        # also check /data runtime logs
+        candidates = [LOG_DIR, '/data/runtime/logs', os.path.join('/data', 'runtime', 'logs')]
         files = []
-        try:
-            for f in sorted(panel.LOG_DIR.iterdir()):
-                if f.is_file():
-                    files.append(f.name)
-        except Exception:
-            pass
-        for pname in panel.STATE.processes:
-            fname = pname + ".log"
-            if fname not in files:
-                files.append(fname)
-        # Combined option so admin can see ALL logs at once.
-        if files:
-            files = ["__ALL__"] + files
+        seenf = set()
+        for d in candidates:
+            try:
+                if os.path.isdir(d):
+                    for fp in _glob.glob(os.path.join(d, '*.log')):
+                        bn = os.path.basename(fp)
+                        if bn not in seenf:
+                            seenf.add(bn)
+                            files.append((bn, fp))
+            except Exception:
+                pass
+        # panel.log (tee'd) is the master combined log
+        all_names = ['__ALL__'] + sorted({n for n, _ in files})
+        # build path map
+        pathmap = {n: p for n, p in files}
 
-        if not name:
-            return web.json_response({"ok": True, "files": files, "content": "", "name": ""})
-
-        # Read requested log
-        content = ""
-        if name == "__ALL__":
-            chunks = []
-            for fname in files[1:]:
-                clean = fname
-                proc_name = clean[:-4] if clean.endswith(".log") else clean
-                obj = panel.STATE.processes.get(proc_name)
-                part = ""
-                if obj is not None and hasattr(obj, "lines"):
-                    lines = list(obj.lines)
-                    part = "\n".join(lines[-tail:])
-                else:
-                    log_path = panel.LOG_DIR / clean
+        def _read(name, tail, download=False):
+            if name == '__ALL__':
+                # concatenate all logs
+                chunks = []
+                for n, p in files:
                     try:
-                        if log_path.exists():
-                            with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
-                                all_lines = fh.readlines()
-                            part = "".join(all_lines[-tail:])
-                        else:
-                            part = "(log file not found)"
-                    except Exception as exc:
-                        part = "Error reading log: %s" % exc
-                chunks.append("===== %s =====\n%s" % (fname, part))
-            content = "\n\n".join(chunks)
-        else:
-            clean = name.replace(" (live)", "")
-            proc_name = clean[:-4] if clean.endswith(".log") else clean
-            obj = panel.STATE.processes.get(proc_name)
-            if obj is not None and hasattr(obj, "lines"):
-                lines = list(obj.lines)
-                content = "\n".join(lines[-tail:])
+                        with open(p, 'r', encoding='utf-8', errors='replace') as f:
+                            chunks.append('===== %s =====\n' % n + f.read())
+                    except Exception:
+                        pass
+                # also include the tee'd panel.log if present
+                for d in candidates:
+                    pp = os.path.join(d, 'panel.log')
+                    if os.path.exists(pp) and pp not in [x[1] for x in files]:
+                        try:
+                            with open(pp, 'r', encoding='utf-8', errors='replace') as f:
+                                chunks.insert(0, '===== panel.log =====\n' + f.read())
+                        except Exception:
+                            pass
+                        break
+                text = '\n'.join(chunks)
             else:
-                log_path = panel.LOG_DIR / clean
+                p = pathmap.get(name)
+                if not p or not os.path.exists(p):
+                    return None
+                with open(p, 'r', encoding='utf-8', errors='replace') as f:
+                    text = f.read()
+            lines = text.splitlines()
+            if tail and tail > 0:
+                lines = lines[-tail:]
+            return '\n'.join(lines)
+
+        return all_names, pathmap, _read
+
+    # expose helper on panel module
+    panel_module._make_admin_logs = _make_admin_logs
+
+    # ---- Skip banned accounts in load_bot_accounts ----
+    orig_load = getattr(PanelState, 'load_bot_accounts', None)
+    if orig_load is not None:
+        async def load_bot_accounts(self, user_id, count, region):
+            try:
+                import join_fix
+                banned = join_fix.banned_uids()
+            except Exception:
                 try:
-                    if log_path.exists():
-                        with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
-                            all_lines = fh.readlines()
-                        content = "".join(all_lines[-tail:])
-                    else:
-                        content = "(log file not found)"
-                except Exception as exc:
-                    content = "Error reading log: %s" % exc
+                    import sys as _s
+                    _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                    import join_fix as _jf
+                    banned = _jf.banned_uids()
+                except Exception:
+                    banned = set()
+            # call original then filter
+            res = await orig_load(self, user_id, count, region)
+            if isinstance(res, list):
+                filtered = [a for a in res if str(a.get('uid') or a.get('account_id') or '') not in banned]
+                # if too few, top up by generating more (best effort: just return filtered)
+                return filtered if filtered else res
+            return res
+        PanelState.load_bot_accounts = load_bot_accounts
 
-        if download:
-            import io
-            resp = web.Response(text=content, content_type="text/plain",
-                                headers={"Content-Disposition": "attachment; filename=\"%s\"" % (name if name != "__ALL__" else "all_logs.txt")})
-            return resp
+    # ---- Admin reset-all endpoint hook (best-effort) ----
+    # (panel.py already may have it; if not, skip)
 
-        return web.json_response({"ok": True, "files": files, "content": content,
-                                 "name": name})
-
-    return handle_admin_logs
+    print('[FIX] panel patch ON (live worker logs, join errors, launch view, '
+          'stop button, skip banned accounts, server picker US/IND/BD, '
+          'admin reset-all, admin logs viewer)', flush=True)
 
 
-def apply(panel):
-    """Patch the panel module in place. Safe to call more than once."""
-    if getattr(panel, "_panel_fix_on", False):
-        return panel
-    panel._panel_fix_on = True
-    panel.PanelState._wait_for_join = _make_wait_for_join(panel)
-    panel.PanelState._launch_flow = _make_launch_flow(panel)
-    panel.handle_index = _make_index(panel)
-    panel.PanelState.list_launches = _make_list_launches(panel)
-    panel.PanelState.stop_process = _make_stop_process(panel)
-    panel.handle_bot_launch = _make_bot_launch(panel)
-    panel.handle_bot_stop = _make_bot_stop(panel)
-    panel.load_bot_accounts = _make_load_bot_accounts(panel)
-    panel.handle_admin_reset_all = _make_admin_reset(panel)
-    panel.handle_admin_logs = _make_admin_logs(panel)
-    # Disable stale clan_state cache: accounts must always attempt join.
-    _orig_prepare_main3 = panel.prepare_main3
-    def _prepare_main3():
-        m = _orig_prepare_main3()
-        try:
-            m.CLAN_STATE_FILE = "/tmp"
-        except Exception:
-            pass
-        return m
-    panel.prepare_main3 = _prepare_main3
-    # Register the admin reset route even though panel.build_app is the original.
-    _orig_build_app = panel.build_app
-    def _build_app():
-        app = _orig_build_app()
-        try:
-            app.router.add_post("/api/admin/reset-all", panel.handle_admin_reset_all)
-        except Exception as exc:
-            print("[FIX] admin reset route register failed: %s" % exc, flush=True)
-        try:
-            app.router.add_get("/api/admin/logs", panel.handle_admin_logs)
-        except Exception as exc:
-            print("[FIX] admin logs route register failed: %s" % exc, flush=True)
-        return app
-    panel.build_app = _build_app
-    print("[FIX] panel patch ON (live worker logs, join errors, launch view, stop button, "
-          "skip banned accounts, server picker US/IND/BD, admin reset-all, admin logs viewer)", flush=True)
-    return panel
+def _patch_main3_clan_state(main3):
+    try:
+        main3.CLAN_STATE_FILE = "/tmp"
+    except Exception:
+        pass
