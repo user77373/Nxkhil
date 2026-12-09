@@ -334,6 +334,13 @@
           <h3>Users</h3>
           <div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>Username</th><th>Admin</th><th>Created</th></tr></thead><tbody id="usersBody"></tbody></table></div>
         </div>
+        <div class="card" style="margin-top:16px;border-color:rgba(239,68,68,0.5)">
+          <h3 style="color:var(--danger)">Danger Zone: Reset All User Data</h3>
+          <div class="sub">Saare users (admin chhod kar), launches, orders, wallets aur sessions delete ho jayenge. Yeh action undo nahi ho sakta.</div>
+          <input id="resetConfirm" placeholder='Type "RESET ALL DATA" to confirm' style="width:100%;padding:10px 12px;margin-bottom:10px;background:rgba(255,255,255,0.05);border:1px solid var(--card-border);border-radius:8px;color:var(--text);font-size:13px;">
+          <button class="btn danger" onclick="resetAllData()">Reset All User Data</button>
+          <div class="sub" id="resetMsg" style="margin-top:8px"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -609,6 +616,24 @@ async function loadUsers(){
     tr.innerHTML=`<td>${u.id}</td><td>${u.username}</td><td>${u.is_admin?'Yes':'No'}</td><td>${u.created_at}</td>`;
     tbody.appendChild(tr);
   });
+}
+async function resetAllData(){
+  const phrase=document.getElementById('resetConfirm').value.trim();
+  const msg=document.getElementById('resetMsg');
+  msg.textContent='';
+  if(phrase!=='RESET ALL DATA'){ msg.textContent='Confirm phrase galat hai.'; msg.style.color='var(--danger)'; toast('Confirm phrase galat hai.'); return; }
+  if(!confirm('Pura user data delete ho jayega. Sure?')) return;
+  const {status,data}=await api('/api/admin/reset-all',{method:'POST',body:JSON.stringify({confirm:phrase})});
+  msg.style.color=(status>=400||!data.ok)?'var(--danger)':'var(--success)';
+  msg.textContent=(status>=400||!data.ok)?(data.error||'Failed'):(data.message||'Done');
+  toast((status>=400||!data.ok)?'Failed':'All user data reset');
+  if(status<400 && data.ok){
+    document.getElementById('resetConfirm').value='';
+    loadUsers();
+    refreshState();
+    // sessions wiped -> logout after short delay
+    setTimeout(()=>{ logout(); },1500);
+  }
 }
 
 // init
