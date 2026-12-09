@@ -159,12 +159,13 @@
   .wallet .amount { font-size: 36px; font-weight: 800; letter-spacing: -1px; }
   .wallet .label { color: var(--muted); font-size: 13px; }
 
-  .launch-card input {
+  .launch-card input, .launch-card select {
     width: 100%; padding: 12px 14px; margin-bottom: 12px;
     background: rgba(255,255,255,0.05); border: 1px solid var(--card-border);
     border-radius: 10px; color: var(--text); font-size: 14px;
   }
-  .launch-card input:focus { outline: none; border-color: var(--accent); }
+  .launch-card input:focus, .launch-card select:focus { outline: none; border-color: var(--accent); }
+  .launch-card select option { background: #12121a; color: var(--text); }
   .launch-actions { display: flex; gap: 10px; }
   .launch-actions .btn { flex: 1; }
 
@@ -290,8 +291,13 @@
       <div class="grid cols-2" style="margin-top:20px">
         <div class="card launch-card">
           <h3>Bot Launch</h3>
-          <div class="sub">Enter Guild UID to launch your isolated bot.</div>
+          <div class="sub">Enter Guild UID and pick the server of that guild.</div>
           <input id="guildUid" placeholder="Guild UID (numeric)" inputmode="numeric">
+          <select id="regionSel" title="Game server">
+            <option value="BD">Bangladesh (BD) server</option>
+            <option value="IND">India (IND) server</option>
+            <option value="US">US server</option>
+          </select>
           <div class="launch-actions">
             <button class="btn success" id="launchBtn" onclick="launchBot()">Bot Launch</button>
             <button class="btn danger" id="stopBtn" onclick="stopSelected()" disabled>Stop</button>
@@ -320,6 +326,7 @@
           <input id="s_gmail" placeholder="FamPay Gmail">
           <input id="s_upi" placeholder="FamPay UPI ID">
           <input id="s_launch" placeholder="Bot Launch Price (₹ per launch)">
+          <textarea id="s_proxies" rows="3" placeholder="Proxy list (optional). One per line: host:port or user:pass@host:port"></textarea>
           <button class="btn" onclick="saveSettings()">Save Settings</button>
           <div class="sub" id="settingsMsg" style="margin-top:8px"></div>
         </div>
@@ -460,12 +467,13 @@ async function refreshState(){
 
 async function launchBot(){
   const guild=document.getElementById('guildUid').value.trim();
+  const region=(document.getElementById('regionSel')||{}).value||'BD';
   const msg=document.getElementById('launchMsg');
   const btn=document.getElementById('launchBtn');
   msg.textContent='';
   if(!guild){ msg.textContent='Guild UID dalein'; msg.style.color='var(--danger)'; return; }
   btn.disabled=true;
-  const {status,data}=await api('/api/bot/launch',{method:'POST',body:JSON.stringify({guild_id:guild,region:'BD'})});
+  const {status,data}=await api('/api/bot/launch',{method:'POST',body:JSON.stringify({guild_id:guild,region})});
   if(status>=400 || !data.ok){
     msg.textContent=data.error||'Failed'; msg.style.color='var(--danger)'; toast(data.error||'Failed');
     btn.disabled=false;
@@ -576,6 +584,7 @@ async function loadAdminSettings(){
   document.getElementById('s_gmail').value=s.fampay_gmail||'';
   document.getElementById('s_upi').value=s.fampay_upi||'';
   document.getElementById('s_launch').value=s.launch_price||'';
+  document.getElementById('s_proxies').value=s.guest_proxies||'';
 }
 async function saveSettings(){
   const settings={
@@ -584,6 +593,7 @@ async function saveSettings(){
     fampay_gmail: document.getElementById('s_gmail').value,
     fampay_upi: document.getElementById('s_upi').value,
     launch_price: document.getElementById('s_launch').value,
+    guest_proxies: document.getElementById('s_proxies').value,
   };
   const {status,data}=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({settings})});
   document.getElementById('settingsMsg').textContent = (status>=400||!data.ok)? (data.error||'Failed') : 'Saved!';
