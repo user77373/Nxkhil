@@ -332,6 +332,31 @@ def _make_index(panel):
     return handle_index
 
 
+def _make_admin_reset(panel):
+    from aiohttp import web
+
+    async def handle_admin_reset_all(request):
+        u = panel.require_auth(request)
+        if not u or not u["is_admin"]:
+            return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+        body = await panel.json_body(request)
+        if str(body.get("confirm") or "").strip() != "RESET ALL DATA":
+            return panel.fail("Confirmation phrase galat hai. 'RESET ALL DATA' type karein.")
+        conn = panel.db_conn()
+        try:
+            conn.execute("DELETE FROM launches")
+            conn.execute("DELETE FROM orders")
+            conn.execute("DELETE FROM sessions")
+            conn.execute("DELETE FROM wallets")
+            conn.execute("DELETE FROM users WHERE is_admin=0")
+            conn.commit()
+        finally:
+            conn.close()
+        return panel.ok(message="All user data reset ho gaya.")
+
+    return handle_admin_reset_all
+
+
 def apply(panel):
     """Patch the panel module in place. Safe to call more than once."""
     if getattr(panel, "_panel_fix_on", False):
@@ -345,6 +370,17 @@ def apply(panel):
     panel.handle_bot_launch = _make_bot_launch(panel)
     panel.handle_bot_stop = _make_bot_stop(panel)
     panel.load_bot_accounts = _make_load_bot_accounts(panel)
+    panel.handle_admin_reset_all = _make_admin_reset(panel)
+    # Register the admin reset route even though panel.build_app is the original.
+    _orig_build_app = panel.build_app
+    def _build_app():
+        app = _orig_build_app()
+        try:
+            app.router.add_post("/api/admin/reset-all", panel.handle_admin_reset_all)
+        except Exception as exc:
+            print("[FIX] admin reset route register failed: %s" % exc, flush=True)
+        return app
+    panel.build_app = _build_app
     print("[FIX] panel patch ON (live worker logs, join errors, launch view, stop button, "
-          "skip banned accounts, server picker US/IND/BD)", flush=True)
+          "skip banned accounts, server picker US/IND/BD, admin reset-all)", flush=True)
     return panel
