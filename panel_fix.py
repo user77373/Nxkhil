@@ -90,9 +90,8 @@ def _join_message(detail, region):
     if not low:
         return ""
     if "clan_not_found" in low or "clan not found" in low:
-        return ("Guild UID is region me nahi mila. Accounts %s region ke hain, "
-                "isliye is Guild UID se join nahi hua. Sahi Guild UID (usi region "
-                "ka) dalein ya us region ke proxy add karein." % (str(region or "US").upper()))
+        return ("Guild UID account ke server par nahi mila. Guild UID check karein. "
+                "Accounts jis region ke ban rahe hain, usi region ka Guild UID use karein.")
     if "signature is invalid" in low or " 401 " in low:
         return ("Guild server ne join request reject ki (region mismatch). "
                 "Isi region ka Guild UID dalein.")
