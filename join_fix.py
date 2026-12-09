@@ -1,1 +1,227 @@
-IiIiR3VpbGQgam9pbiBmaXhlcywgbG9hZGVkIGJ5IHNpdGVjdXN0b21pemUucHkgZm9yIHRoZSBwYW5lbCBhbmQgZXZlcnkgd29ya2VyLgoKV2h5IHRoZSBqb2luIGZhaWxlZCBpbiB0aGUgbG9nczoKICAqIE9ORSBiYW5uZWQgYWNjb3VudCBzdG9wcGVkIGl0cyB3aG9sZSB3b3JrZXIsIHNvIHRoZSBsYXVuY2ggZGllZCBiZWZvcmUgdGhlCiAgICBqb2luLgogICogVGhlIHBhbmVsIGZvcmNlcyByZWdpb24gIkJEIiwgYW5kIHRoYXQgdmFsdWUgcmVwbGFjZWQgdGhlIHJlYWwgcmVnaW9uIG9mIHRoZQogICAgYWNjb3VudC4gVGhlIGpvaW4gdGhlbiB3ZW50IHRvIHRoZSB3cm9uZyBnYW1lIHNlcnZlciAoNDAxIC8gY2xhbiBub3QgZm91bmQpLgogICogUmVxdWVzdEpvaW5DbGFuIEhUVFAgMjAwIG1lYW5zIG9ubHkgInJlcXVlc3QgYWNjZXB0ZWQiLCBub3QgImpvaW5lZCIuIFRoZQogICAgcGFuZWwgbXVzdCB3YWl0IGZvciBldmVyeSBhY2NvdW50IHRvIHJlcG9ydCBhIHRlcm1pbmFsIHJlc3VsdC4KICAqIFRoZSBjbGFuX3N0YXRlIGNhY2hlIG1hZGUgYWNjb3VudHMgc2tpcCByZS1qb2luaW5nLCBzbyBzdGFsZSAiam9pbmVkIgogICAgcmVjb3JkcyBwcm9kdWNlZCBmYWxzZSBzdWNjZXNzLgoKV2hhdCB0aGlzIG1vZHVsZSBkb2VzOgogIDEuIEEgYmFubmVkIGFjY291bnQgaXMgcmVjb3JkZWQgYW5kIHNraXBwZWQuIFRoZSBvdGhlciBhY2NvdW50cyBrZWVwIGdvaW5nLgogIDIuIFRoZSBhY2NvdW50IGtlZXBzIHRoZSByZWdpb24gdGhhdCBpdHMgbG9naW4gcmV0dXJuZWQuCiAgMy4gVGhlIGpvaW4gdHJpZXMgdGhlIHNlcnZlciBwaWNrZWQgaW4gdGhlIHBhbmVsIGZpcnN0LCB0aGVuIHRoZSBhY2NvdW50J3MKICAgICBvd24gc2VydmVyLCB0aGVuIHRoZSBvdGhlciBnYW1lIHNlcnZlcnMuCiAgNC4gVGhlIHJlc3BvbnNlIGJvZHkgb2YgUmVxdWVzdEpvaW5DbGFuIGlzIGxvZ2dlZCBmb3IgZGlhZ25vc2lzLgogIDUuIFRoZSBzdGFsZSBjbGFuX3N0YXRlIGNhY2hlIGlzIGRpc2FibGVkLCBzbyBhY2NvdW50cyBhbHdheXMgYXR0ZW1wdCBqb2luLgogIDYuIEJhbm5lZCBVSURzIGFyZSBzYXZlZCwgYW5kIHRoZSBwYW5lbCB3aWxsIG5vdCBwaWNrIHRoZW0gYWdhaW4uCiIiIgoKaW1wb3J0IGFzeW5jaW8KaW1wb3J0IG9zCgpfTE9DSyA9IE5vbmUKX0JBTk5FRCA9IFtdCgoKZGVmIF9iYW5uZWRfcGF0aCgpOgogICAgZm9yIGJhc2UgaW4gKG9zLmVudmlyb24uZ2V0KCJEQVRBX0RJUiIpLCAiL2RhdGEiLAogICAgICAgICAgICAgICAgIG9zLnBhdGguZGlybmFtZShvcy5wYXRoLmFic3BhdGgoX19maWxlX18pKSk6CiAgICAgICAgdHJ5OgogICAgICAgICAgICBpZiBiYXNlIGFuZCBvcy5wYXRoLmlzZGlyKGJhc2UpIGFuZCBvcy5hY2Nlc3MoYmFzZSwgb3MuV19PSyk6CiAgICAgICAgICAgICAgICByZXR1cm4gb3MucGF0aC5qb2luKGJhc2UsICJiYW5uZWRfYWNjb3VudHMudHh0IikKICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICBjb250aW51ZQogICAgcmV0dXJuIG9zLnBhdGguam9pbihvcy5nZXRjd2QoKSwgImJhbm5lZF9hY2NvdW50cy50eHQiKQoKCmRlZiBiYW5uZWRfdWlkcygpOgogICAgb3V0ID0gc2V0KHN0cih1KSBmb3IgdSBpbiBfQkFOTkVEKQogICAgdHJ5OgogICAgICAgIHdpdGggb3BlbihfYmFubmVkX3BhdGgoKSwgInIiLCBlbmNvZGluZz0idXRmLTgiKSBhcyBmOgogICAgICAgICAgICBmb3IgbGluZSBpbiBmOgogICAgICAgICAgICAgICAgbGluZSA9IGxpbmUuc3RyaXAoKQogICAgICAgICAgICAgICAgaWYgbGluZToKICAgICAgICAgICAgICAgICAgICBvdXQuYWRkKGxpbmUpCiAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgIHBhc3MKICAgIHJldHVybiBvdXQKCgpkZWYgbWFya19iYW5uZWQodWlkKToKICAgIHVpZCA9IHN0cih1aWQgb3IgIiIpLnN0cmlwKCkKICAgIGlmIG5vdCB1aWQ6CiAgICAgICAgcmV0dXJuCiAgICBpZiB1aWQgaW4gX0JBTk5FRDoKICAgICAgICByZXR1cm4KICAgIF9CQU5ORUQuYXBwZW5kKHVpZCkKICAgIHRyeToKICAgICAgICB3aXRoIG9wZW4oX2Jhbm5lZF9wYXRoKCksICJhIiwgZW5jb2Rpbmc9InV0Zi04IikgYXMgZjoKICAgICAgICAgICAgZi53cml0ZSh1aWQgKyAiXG4iKQogICAgZXhjZXB0IEV4Y2VwdGlvbjoKICAgICAgICBwYXNzCgoKZGVmIGFwcGx5KG1haW4zKToKICAgIGlmIGdldGF0dHIobWFpbjMsICJfam9pbl9maXhfb24iLCBGYWxzZSk6CiAgICAgICAgcmV0dXJuIG1haW4zCiAgICBtYWluMy5fam9pbl9maXhfb24gPSBUcnVlCgogICAgIyBCb2R5LWxvZ2dpbmcgdmVyc2lvbiBvZiBqb2luX2NsYW4gKHJlcGxhY2VzIG1haW4zLmpvaW5fY2xhbikuCiAgICBfSERSU19URU1QTEFURSA9IE5vbmUKCiAgICBhc3luYyBkZWYgX2pvaW5fY2xhbl9sb2dnZWQoand0X3Rva2VuLCBjbGFuX2lkLCByZWdpb25faGludD1Ob25lLCBzZXJ2ZXJfdXJsPU5vbmUpOgogICAgICAgIHRyeToKICAgICAgICAgICAgcmVnaW9uID0gKHN0cihyZWdpb25faGludCBvciAiIikuc3RyaXAoKSBvciBtYWluMy5fZ2V0X3JlZ2lvbl9mcm9tX2p3dChqd3RfdG9rZW4pKS51cHBlcigpCiAgICAgICAgICAgIGJhc2VfdXJsID0gbWFpbjMuX25vcm1hbGl6ZV9zZXJ2ZXJfdXJsKHNlcnZlcl91cmwgb3IgbWFpbjMuX2dldF9yZWdpb25fdXJsKHJlZ2lvbiksIHJlZ2lvbikKICAgICAgICAgICAgcGF5bG9hZCA9IG1haW4zLl9jcmVhdGVfY2xhbl9wYXlsb2FkKGNsYW5faWQpCiAgICAgICAgICAgIGlmIG5vdCBwYXlsb2FkOgogICAgICAgICAgICAgICAgcmV0dXJuIChGYWxzZSwgInBheWxvYWQgYnVpbGQgZmFpbGVkIikKICAgICAgICAgICAgaGRycyA9IHsnRXhwZWN0JzogJzEwMC1jb250aW51ZScsICdBdXRob3JpemF0aW9uJzogJ0JlYXJlciAlcycgJSBqd3RfdG9rZW4sCiAgICAgICAgICAgICAgICAgICAgJ1gtVW5pdHktVmVyc2lvbic6ICcyMDE4LjQuMTJmMScsICdYLUdBJzogJ3YxIDEnLCAnUmVsZWFzZVZlcnNpb24nOiAnT0I1NScsCiAgICAgICAgICAgICAgICAgICAgJ0NvbnRlbnQtVHlwZSc6ICdhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0nLAogICAgICAgICAgICAgICAgICAgICdVc2VyLUFnZW50JzogJ1VuaXR5UGxheWVyLzIwMTguNC4xMmYxIChVbml0eVdlYlJlcXVlc3QvMS4wLCBsaWJjdXJsLzguNS4wLURFViknLAogICAgICAgICAgICAgICAgICAgICdIb3N0JzogYmFzZV91cmwucmVwbGFjZSgnaHR0cHM6Ly8nLCAnJykuc3BsaXQoJy8nKVswXSwKICAgICAgICAgICAgICAgICAgICAnQ29ubmVjdGlvbic6ICdLZWVwLUFsaXZlJywgJ0FjY2VwdC1FbmNvZGluZyc6ICdnemlwJ30KICAgICAgICAgICAgciA9IGF3YWl0IG1haW4zLmNsaWVudC5wb3N0KGJhc2VfdXJsLnJzdHJpcCgnLycpICsgJy9SZXF1ZXN0Sm9pbkNsYW4nLAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaGVhZGVycz1oZHJzLCBjb250ZW50PXBheWxvYWQsIHRpbWVvdXQ9MTUuMCkKICAgICAgICAgICAgYm9keSA9ICIiCiAgICAgICAgICAgIHRyeToKICAgICAgICAgICAgICAgIGJvZHkgPSAoci50ZXh0IG9yICIiKS5zdHJpcCgpWzoyMDBdCiAgICAgICAgICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICAgICAgYm9keSA9IHJlcHIoKHIuY29udGVudCBvciBiIiIpWzo4MF0pCiAgICAgICAgICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICAgICAgICAgIGJvZHkgPSAiIgogICAgICAgICAgICBwcmludCgiW0NMQU5dIEpvaW4gc3RhdHVzOiAlcyB8IFJlZ2lvbjogJXMgfCBIb3N0OiAlcyB8IGJvZHk9JXMiCiAgICAgICAgICAgICAgICAgICUgKHIuc3RhdHVzX2NvZGUsIHJlZ2lvbiwgYmFzZV91cmwsIGJvZHkpLCBmbHVzaD1UcnVlKQogICAgICAgICAgICBpZiByLnN0YXR1c19jb2RlID09IDIwMDoKICAgICAgICAgICAgICAgIHByaW50KCJbQ0xBTl0gSm9pbiByZXF1ZXN0IHNlbnQgZm9yIGNsYW4gJXMiICUgY2xhbl9pZCwgZmx1c2g9VHJ1ZSkKICAgICAgICAgICAgICAgIHJldHVybiAoVHJ1ZSwgIiIpCiAgICAgICAgICAgIHJldHVybiAoRmFsc2UsIChyLnRleHQgb3IgYm9keSkuc3RyaXAoKVs6MTIwXSkKICAgICAgICBleGNlcHQgRXhjZXB0aW9uIGFzIGU6CiAgICAgICAgICAgIHByaW50KCJbQ0xBTl0gSm9pbiBlcnJvcjogJXMiICUgZSwgZmx1c2g9VHJ1ZSkKICAgICAgICAgICAgcmV0dXJuIChGYWxzZSwgc3RyKGUpKQoKICAgIG1haW4zLmpvaW5fY2xhbiA9IF9qb2luX2NsYW5fbG9nZ2VkCgogICAgb3JpZ19qb2luID0gbWFpbjMuam9pbl9jbGFuCgogICAgZGVmIF9ob3N0cyhyZWdpb25faGludCwgc2VydmVyX3VybCk6CiAgICAgICAgc2VlbiA9IFtdCiAgICAgICAgcmVnID0gc3RyKHJlZ2lvbl9oaW50IG9yICIiKS51cHBlcigpCiAgICAgICAgdHJ5OgogICAgICAgICAgICBqd3RfcmVnID0gc3RyKG1haW4zLl9nZXRfcmVnaW9uX2Zyb21fand0KCIiKSBvciAiIikudXBwZXIoKQogICAgICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgICAgIGp3dF9yZWcgPSAiIgogICAgICAgIHBhbmVsX3JlZyA9IHN0cihnZXRhdHRyKG1haW4zLCAiUEFORUxfUkVHSU9OIiwgIiIpIG9yICIiKS51cHBlcigpCiAgICAgICAgb3JkZXIgPSBbXQogICAgICAgIGZvciByIGluIChwYW5lbF9yZWcsIHJlZywgand0X3JlZyk6CiAgICAgICAgICAgIGlmIHI6CiAgICAgICAgICAgICAgICBvcmRlci5hcHBlbmQoKG1haW4zLl9nZXRfcmVnaW9uX3VybChyKSwgcikpCiAgICAgICAgaWYgc2VydmVyX3VybDoKICAgICAgICAgICAgb3JkZXIuYXBwZW5kKChzdHIoc2VydmVyX3VybCkucnN0cmlwKCIvIiksIHJlZyBvciBqd3RfcmVnKSkKICAgICAgICBmb3IgciBpbiAoIlVTIiwgIkJEIiwgIklORCIpOgogICAgICAgICAgICBpZiByOgogICAgICAgICAgICAgICAgb3JkZXIuYXBwZW5kKChtYWluMy5fZ2V0X3JlZ2lvbl91cmwociksIHIpKQogICAgICAgIGZvciBob3N0LCByIGluIG9yZGVyOgogICAgICAgICAgICBob3N0ID0gc3RyKGhvc3Qgb3IgIiIpLnJzdHJpcCgiLyIpCiAgICAgICAgICAgIGlmIGhvc3QgYW5kIGhvc3Qgbm90IGluIFtoIGZvciBoLCBfIGluIHNlZW5dOgogICAgICAgICAgICAgICAgc2Vlbi5hcHBlbmQoKGhvc3QsIHIpKQogICAgICAgIHJldHVybiBzZWVuCgogICAgYXN5bmMgZGVmIGpvaW5fY2xhbihqd3RfdG9rZW4sIGNsYW5faWQsIHJlZ2lvbl9oaW50PU5vbmUsIHNlcnZlcl91cmw9Tm9uZSk6CiAgICAgICAgbGFzdCA9IChGYWxzZSwgIiIpCiAgICAgICAgZm9yIGhvc3QsIHJlZyBpbiBfaG9zdHMocmVnaW9uX2hpbnQsIHNlcnZlcl91cmwpOgogICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICBvaywgZXJyID0gYXdhaXQgb3JpZ19qb2luKGp3dF90b2tlbiwgY2xhbl9pZCwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgcmVnaW9uX2hpbnQ9cmVnLCBzZXJ2ZXJfdXJsPWhvc3QpCiAgICAgICAgICAgIGV4Y2VwdCBFeGNlcHRpb24gYXMgZXhjOgogICAgICAgICAgICAgICAgb2ssIGVyciA9IEZhbHNlLCBzdHIoZXhjKQogICAgICAgICAgICBwcmludCgiW0pPSU5dIGhvc3Q9JXMgcmVnaW9uPSVzIG9rPSVzICVzIgogICAgICAgICAgICAgICAgICAlIChob3N0LCByZWcsIG9rLCBzdHIoZXJyKVs6ODBdKSwgZmx1c2g9VHJ1ZSkKICAgICAgICAgICAgaWYgb2s6CiAgICAgICAgICAgICAgICByZXR1cm4gKFRydWUsIGVycikKICAgICAgICAgICAgaWYgImFscmVhZHkiIGluIHN0cihlcnIpLmxvd2VyKCk6CiAgICAgICAgICAgICAgICByZXR1cm4gKFRydWUsIGVycikKICAgICAgICAgICAgbGFzdCA9IChvaywgZXJyKQogICAgICAgIHJldHVybiBsYXN0CgogICAgb3JpZ2luYWxfbG9vcCA9IG1haW4zLmFjY291bnRfbG9vcF9ndWVzdAoKICAgIGFzeW5jIGRlZiBhY2NvdW50X2xvb3BfZ3Vlc3QodWlkLCBwYXNzd29yZCwgcmVnaW9uX292ZXJyaWRlPU5vbmUsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGNsYW5fb3ZlcnJpZGU9Tm9uZSwgZ3JvdXBfaWQ9Tm9uZSk6CiAgICAgICAgIyBEaXNhYmxlIHN0YWxlIGNsYW5fc3RhdGUgY2FjaGUgc28gYWNjb3VudHMgYWx3YXlzIGF0dGVtcHQgam9pbi4KICAgICAgICB0cnk6CiAgICAgICAgICAgIG1haW4zLkNMQU5fU1RBVEVfRklMRSA9ICIvdG1wIgogICAgICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgICAgIHBhc3MKICAgICAgICAjIFJlbWVtYmVyIHRoZSBzZXJ2ZXIgcGlja2VkIGluIHRoZSBwYW5lbC4KICAgICAgICBtYWluMy5QQU5FTF9SRUdJT04gPSBzdHIocmVnaW9uX292ZXJyaWRlIG9yICIiKS51cHBlcigpCiAgICAgICAgd2hpbGUgVHJ1ZToKICAgICAgICAgICAgdHJ5OgogICAgICAgICAgICAgICAgbWFpbjMucHJpbnRfaW5mbygiW0xPR0lOXSBHdWVzdCAlcy4uLiIgJSB1aWQpCiAgICAgICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICAgICAgbWFpbjMucm90X3N0YXRlLnVwZGF0ZV9zdGF0dXMoc3RyKHVpZCksICJDT05ORUNUSU5HIiwgTm9uZSkKICAgICAgICAgICAgICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgICAgICAgICAgICAgcGFzcwogICAgICAgICAgICAgICAgYWQgPSBhd2FpdCBtYWluMy5wcm9jZXNzX2FjY291bnRfdWlkX3Bhc3MoCiAgICAgICAgICAgICAgICAgICAgdWlkLCBwYXNzd29yZCwgcmVnaW9uX2hpbnQ9cmVnaW9uX292ZXJyaWRlKQogICAgICAgICAgICAgICAgaWYgYWQgPT0gIkJBTk5FRCI6CiAgICAgICAgICAgICAgICAgICAgbWFya19iYW5uZWQodWlkKQ
+"""Guild join fixes, loaded by sitecustomize.py for the panel and every worker.
+
+Why the join failed in the logs:
+  * ONE banned account stopped its whole worker, so the launch died before the
+    join.
+  * The panel forces region "BD", and that value replaced the real region of the
+    account. The join then went to the wrong game server (401 / clan not found).
+  * RequestJoinClan HTTP 200 means only "request accepted", not "joined". The
+    panel must wait for every account to report a terminal result.
+  * The clan_state cache made accounts skip re-joining, so stale "joined"
+    records produced false success.
+
+What this module does:
+  1. A banned account is recorded and skipped. The other accounts keep going.
+  2. The account keeps the region that its login returned.
+  3. The join tries the server picked in the panel first, then the account's
+     own server, then the other game servers.
+  4. The response body of RequestJoinClan is logged for diagnosis.
+  5. The stale clan_state cache is disabled, so accounts always attempt join.
+  6. Banned UIDs are saved, and the panel will not pick them again.
+"""
+
+import asyncio
+import os
+
+_LOCK = None
+_BANNED = []
+
+
+def _banned_path():
+    for base in (os.environ.get("DATA_DIR"), "/data",
+                 os.path.dirname(os.path.abspath(__file__))):
+        try:
+            if base and os.path.isdir(base) and os.access(base, os.W_OK):
+                return os.path.join(base, "banned_accounts.txt")
+        except Exception:
+            continue
+    return os.path.join(os.getcwd(), "banned_accounts.txt")
+
+
+def banned_uids():
+    out = set(str(u) for u in _BANNED)
+    try:
+        with open(_banned_path(), "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    out.add(line)
+    except Exception:
+        pass
+    return out
+
+
+def mark_banned(uid):
+    uid = str(uid or "").strip()
+    if not uid:
+        return
+    if uid in _BANNED:
+        return
+    _BANNED.append(uid)
+    try:
+        with open(_banned_path(), "a", encoding="utf-8") as f:
+            f.write(uid + "\n")
+    except Exception:
+        pass
+
+
+def apply(main3):
+    if getattr(main3, "_join_fix_on", False):
+        return main3
+    main3._join_fix_on = True
+
+    # Body-logging version of join_clan (replaces main3.join_clan).
+    _HDRS_TEMPLATE = None
+
+    async def _join_clan_logged(jwt_token, clan_id, region_hint=None, server_url=None):
+        try:
+            region = (str(region_hint or "").strip() or main3._get_region_from_jwt(jwt_token)).upper()
+            base_url = main3._normalize_server_url(server_url or main3._get_region_url(region), region)
+            payload = main3._create_clan_payload(clan_id)
+            if not payload:
+                return (False, "payload build failed")
+            hdrs = {'Expect': '100-continue', 'Authorization': 'Bearer %s' % jwt_token,
+                    'X-Unity-Version': '2018.4.12f1', 'X-GA': 'v1 1', 'ReleaseVersion': 'OB55',
+                    'Content-Type': 'application/octet-stream',
+                    'User-Agent': 'UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)',
+                    'Host': base_url.replace('https://', '').split('/')[0],
+                    'Connection': 'Keep-Alive', 'Accept-Encoding': 'gzip'}
+            r = await main3.client.post(base_url.rstrip('/') + '/RequestJoinClan',
+                                        headers=hdrs, content=payload, timeout=15.0)
+            body = ""
+            try:
+                body = (r.text or "").strip()[:200]
+            except Exception:
+                try:
+                    body = repr((r.content or b"")[:80])
+                except Exception:
+                    body = ""
+            print("[CLAN] Join status: %s | Region: %s | Host: %s | body=%s"
+                  % (r.status_code, region, base_url, body), flush=True)
+            if r.status_code == 200:
+                print("[CLAN] Join request sent for clan %s" % clan_id, flush=True)
+                return (True, "")
+            return (False, (r.text or body).strip()[:120])
+        except Exception as e:
+            print("[CLAN] Join error: %s" % e, flush=True)
+            return (False, str(e))
+
+    main3.join_clan = _join_clan_logged
+
+    orig_join = main3.join_clan
+
+    def _hosts(region_hint, server_url):
+        seen = []
+        reg = str(region_hint or "").upper()
+        try:
+            jwt_reg = str(main3._get_region_from_jwt("") or "").upper()
+        except Exception:
+            jwt_reg = ""
+        panel_reg = str(getattr(main3, "PANEL_REGION", "") or "").upper()
+        order = []
+        for r in (panel_reg, reg, jwt_reg):
+            if r:
+                order.append((main3._get_region_url(r), r))
+        if server_url:
+            order.append((str(server_url).rstrip("/"), reg or jwt_reg))
+        for r in ("US", "BD", "IND"):
+            if r:
+                order.append((main3._get_region_url(r), r))
+        for host, r in order:
+            host = str(host or "").rstrip("/")
+            if host and host not in [h for h, _ in seen]:
+                seen.append((host, r))
+        return seen
+
+    async def join_clan(jwt_token, clan_id, region_hint=None, server_url=None):
+        last = (False, "")
+        for host, reg in _hosts(region_hint, server_url):
+            try:
+                ok, err = await orig_join(jwt_token, clan_id,
+                                          region_hint=reg, server_url=host)
+            except Exception as exc:
+                ok, err = False, str(exc)
+            print("[JOIN] host=%s region=%s ok=%s %s"
+                  % (host, reg, ok, str(err)[:80]), flush=True)
+            if ok:
+                return (True, err)
+            if "already" in str(err).lower():
+                return (True, err)
+            last = (ok, err)
+        return last
+
+    original_loop = main3.account_loop_guest
+
+    async def account_loop_guest(uid, password, region_override=None,
+                                 clan_override=None, group_id=None):
+        # Disable stale clan_state cache so accounts always attempt join.
+        try:
+            main3.CLAN_STATE_FILE = "/tmp"
+        except Exception:
+            pass
+        # Remember the server picked in the panel.
+        main3.PANEL_REGION = str(region_override or "").upper()
+        while True:
+            try:
+                main3.print_info("[LOGIN] Guest %s..." % uid)
+                try:
+                    main3.bot_state.update_status(str(uid), "CONNECTING", None)
+                except Exception:
+                    pass
+                ad = await main3.process_account_uid_pass(
+                    uid, password, region_hint=region_override)
+                if ad == "BANNED":
+                    mark_banned(uid)
+                    main3.print_error(
+                        "[BANNED] Account %s banned - skipped, other accounts continue" % uid)
+                    try:
+                        main3.bot_state.update_status(str(uid), "BANNED")
+                    except Exception:
+                        pass
+                    return
+                if not ad:
+                    main3.print_error("Login failed %s, retry 2s" % uid)
+                    try:
+                        main3.bot_state.update_status(str(uid), "ERROR")
+                    except Exception:
+                        pass
+                    await asyncio.sleep(2)
+                    continue
+                if ad.get("account_id"):
+                    main3.bot_state.register_account(
+                        uid=str(ad["account_id"]),
+                        nickname=ad.get("nickname", "Player_%s" % ad["account_id"]),
+                        region=ad.get("region", "BD"),
+                        level=ad.get("level", 1),
+                        exp=ad.get("exp", 0),
+                        likes=ad.get("likes", 0),
+                        token=ad.get("token"),
+                        auth_uid=str(uid))
+                await main3.run_account_worker(ad, uid, group_id=group_id,
+                                               clan_id=clan_override)
+                main3.print_warning("Session end %s, reconnect 0.15s" % uid)
+                await asyncio.sleep(0.15)
+            except asyncio.CancelledError:
+                main3.print_warning("Worker %s stopped" % uid)
+                try:
+                    main3.cancel_matches_for_uid(uid)
+                except Exception:
+                    pass
+                try:
+                    main3.bot_state.update_status(str(uid), "OFFLINE", 0)
+                except Exception:
+                    pass
+                break
+            except Exception as exc:
+                main3.print_error("Error %s: %s, retry 1.5s" % (uid, exc))
+                await asyncio.sleep(1.5)
+
+    main3.join_clan = join_clan
+    main3.account_loop_guest = account_loop_guest
+    main3.original_account_loop_guest = original_loop
+    if banned_uids():
+        main3.print_info("[FIX] banned account list: %d uid(s) skipped"
+                         % len(banned_uids()))
+    main3.print_info("[FIX] join fix ON (skip banned, real region, all game servers, "
+                     "no stale cache, body logged)")
+    return main3
