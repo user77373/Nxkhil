@@ -33,8 +33,8 @@ except Exception:
 GEN_LAST_ERROR = ''
 GEN_PROXIES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'proxies.txt')
 GEN_WORKERS = int(os.environ.get('GEN_WORKERS', '3') or 3)
-GEN_MAX_SECONDS = int(os.environ.get('GEN_MAX_SECONDS', '300') or 300)
-GEN_REG_TRIES = int(os.environ.get('GEN_REG_TRIES', '4') or 4)
+GEN_MAX_SECONDS = int(os.environ.get('GEN_MAX_SECONDS', '180') or 180)
+GEN_REG_TRIES = int(os.environ.get('GEN_REG_TRIES', '3') or 3)
 NAME_PREFIX = os.environ.get('GEN_NAME_PREFIX', 'Nxkhil')
 
 _PROXIES: List[str] = []
@@ -143,7 +143,7 @@ def _cooldown_wait():
 def _limit_hit():
     with _COOLDOWN_LOCK:
         _LIMIT_STREAK[0] += 1
-        base = min(2 ** _LIMIT_STREAK[0], 8)
+        base = min(2 ** _LIMIT_STREAK[0], 3)
         _COOLDOWN_UNTIL[0] = max(_COOLDOWN_UNTIL[0], time.time() + base + random.uniform(0.3, 1.2))
 
 
@@ -314,11 +314,11 @@ def make_auto_generate(main3, gen_one):
                     main3.print_error('[%d/%d] Attempt #%d rate limited: %s' % (idx, count, attempt, exc))
                     if str(exc).startswith('Proxy list kaam nahi'):
                         return False
-                    await asyncio.sleep(1 + random.uniform(0, 1))
+                    await asyncio.sleep(0.5 + random.uniform(0, 0.5))
                     continue
                 except Exception as exc:
                     main3.print_error('[%d/%d] Attempt #%d Error: %s' % (idx, count, attempt, exc))
-                    await asyncio.sleep(0.5 + random.uniform(0, 0.5))
+                    await asyncio.sleep(0.3 + random.uniform(0, 0.3))
                     continue
                 main3.print_success('[%d/%d] UID: %s | PASS: %s' % (idx, count, uid, pwd))
                 try:
