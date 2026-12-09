@@ -6,7 +6,8 @@
 3. The dashboard gets a big "processing" view while a launch runs.
 4. The Stop button works: launches carry their name, a stop also cancels a
    launch that is still making accounts, and old rows never stay "running".
-5. Banned accounts are left out, so they cannot break a launch.
+5. Bot Launch asks for the game server (Bangladesh, India or US) and the
+   launch uses that server for accounts and guild join.
 """
 
 import time
@@ -89,17 +90,28 @@ OVERLAY = """
 
 JOIN_OK = ("join request sent", "already in a clan", "already in clan (saved)")
 
+REGION_ALIASES = {"US": "US", "NA": "US", "IND": "IND", "IN": "IND", "ID": "IND",
+                  "BD": "BD", "BGD": "BD"}
+REGION_NAMES = {"BD": "Bangladesh (BD)", "IND": "India (IND)", "US": "US"}
+
+
+def _clean_region(value):
+    """Only US, IND or BD are accepted. Anything else falls back to BD."""
+    raw = str(value or "").strip().upper()
+    return REGION_ALIASES.get(raw, "BD")
+
 
 def _join_message(detail, region):
     low = str(detail or "").lower()
     if not low:
         return ""
+    name = REGION_NAMES.get(_clean_region(region), "BD")
     if "clan_not_found" in low or "clan not found" in low:
-        return ("Guild UID account ke server par nahi mila. Guild UID check karein. "
-                "Accounts jis region ke ban rahe hain, usi region ka Guild UID use karein.")
+        return ("Guild UID %s server par nahi mila. Guild UID check karein aur "
+                "usi server ka Guild UID dalein." % name)
     if "signature is invalid" in low or " 401 " in low:
-        return ("Guild server ne join request reject ki (region mismatch). "
-                "Isi region ka Guild UID dalein.")
+        return ("%s server ne join reject kiya (galat server). "
+                "Us server ka Guild UID dalein jahan guild bana hai." % name)
     if "join status:" in low:
         return "Guild join nahi hua: %s" % detail.strip()[-150:]
     return ""
@@ -233,6 +245,31 @@ def _make_stop_process(panel):
     return stop_process
 
 
+def _make_bot_launch(panel):
+    from aiohttp import web
+
+    async def handle_bot_launch(request):
+        u = panel.require_auth(request)
+        if not u:
+            return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+        body = await panel.json_body(request)
+        guild_id = str(body.get("guild_id") or "").strip()
+        region = _clean_region(body.get("region"))
+        price = float(panel.get_setting("launch_price", "10") or 10)
+        bal = panel.get_wallet(u["id"])
+        if bal < price:
+            return web.json_response(
+                {"ok": False, "error": f"Insufficient balance. Need {price}, have {bal}. Please add funds first.",
+                 "insufficient_balance": True, "launch_price": price, "balance": bal}, status=400)
+        if panel.STATE.is_running(u["id"], guild_id):
+            return web.json_response({"ok": False, "error": "Already running for this guild"}, status=400)
+        print("[FIX] launch guild=%s region=%s" % (guild_id, region), flush=True)
+        res = await panel.STATE.start_process(u["id"], guild_id, region)
+        return web.json_response(res)
+
+    return handle_bot_launch
+
+
 def _make_bot_stop(panel):
     from aiohttp import web
 
@@ -306,8 +343,9 @@ def apply(panel):
     panel.handle_index = _make_index(panel)
     panel.PanelState.list_launches = _make_list_launches(panel)
     panel.PanelState.stop_process = _make_stop_process(panel)
+    panel.handle_bot_launch = _make_bot_launch(panel)
     panel.handle_bot_stop = _make_bot_stop(panel)
     panel.load_bot_accounts = _make_load_bot_accounts(panel)
     print("[FIX] panel patch ON (live worker logs, join errors, launch view, stop button, "
-          "skip banned accounts)", flush=True)
+          "skip banned accounts, server picker US/IND/BD)", flush=True)
     return panel
