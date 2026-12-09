@@ -490,6 +490,33 @@ def apply(panel):
             m.CLAN_STATE_FILE = "/tmp"
         except Exception:
             pass
+        # Filter banned accounts out of load_accounts so the worker never
+        # tries to log in dead accounts (already in another clan).
+        try:
+            import join_fix as _jf
+            bad = _jf.banned_uids()
+        except Exception:
+            try:
+                import sys as _s
+                _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import join_fix as _jf
+                bad = _jf.banned_uids()
+            except Exception:
+                bad = set()
+        if bad:
+            _orig_load = getattr(m, "load_accounts", None)
+            if callable(_orig_load):
+                def _filtered_load():
+                    try:
+                        accs = _orig_load() or []
+                    except Exception:
+                        return []
+                    keep = [a for a in accs if str(a.get("uid") or a.get("account_id") or "") not in bad]
+                    if len(keep) != len(accs):
+                        print("[FIX] run_worker: skipped %d banned account(s), need fresh ones"
+                              % (len(accs) - len(keep)), flush=True)
+                    return keep
+                m.load_accounts = _filtered_load
         return m
     panel.prepare_main3 = _prepare_main3
     # Register the admin reset route even though panel.build_app is the original.
