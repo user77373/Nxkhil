@@ -6,6 +6,7 @@
 3. The dashboard gets a big "processing" view while a launch runs.
 4. The Stop button works: launches carry their name, a stop also cancels a
    launch that is still making accounts, and old rows never stay "running".
+5. Banned accounts are left out, so they cannot break a launch.
 """
 
 import time
@@ -117,14 +118,15 @@ def _make_wait_for_join(panel):
             for line in lines[seen:]:
                 print("[WORKER %s] %s" % (obj.name, line), flush=True)
                 low = line.lower()
-                if "[clan]" in low:
+                if "[clan]" in low or "[join]" in low:
                     last_join = line
                 if any(m in low for m in JOIN_OK):
                     self._join_detail = ""
                     return True
-                if "[banned]" in low or "login failed" in low:
-                    self._join_detail = line
-                    return False
+                # A banned account is skipped by join_fix; other accounts keep
+                # going, so do not fail the launch because of it.
+                if "[banned]" in low:
+                    continue
             seen = len(lines)
             job = self.jobs.get(obj.name)
             if job and job.get("stage") == "joining":
@@ -257,6 +259,27 @@ def _make_bot_stop(panel):
     return handle_bot_stop
 
 
+def _make_load_bot_accounts(panel):
+    orig = panel.load_bot_accounts
+
+    def load_bot_accounts():
+        accounts = orig()
+        try:
+            import join_fix
+            bad = join_fix.banned_uids()
+        except Exception:
+            bad = set()
+        if not bad:
+            return accounts
+        keep = [a for a in accounts if str(a.get("uid")) not in bad]
+        if len(keep) != len(accounts):
+            print("[FIX] skipped %d banned account(s), new ones will be made"
+                  % (len(accounts) - len(keep)), flush=True)
+        return keep
+
+    return load_bot_accounts
+
+
 def _make_index(panel):
     from aiohttp import web
 
@@ -284,5 +307,7 @@ def apply(panel):
     panel.PanelState.list_launches = _make_list_launches(panel)
     panel.PanelState.stop_process = _make_stop_process(panel)
     panel.handle_bot_stop = _make_bot_stop(panel)
-    print("[FIX] panel patch ON (live worker logs, join errors, launch view, stop button)", flush=True)
+    panel.load_bot_accounts = _make_load_bot_accounts(panel)
+    print("[FIX] panel patch ON (live worker logs, join errors, launch view, stop button, "
+          "skip banned accounts)", flush=True)
     return panel
