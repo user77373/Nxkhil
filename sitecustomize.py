@@ -43,3 +43,4 @@ def _hooked_import(name, *args, **kwargs):
 
 
 builtins.__import__ = _hooked_import
+print('[FIX] startup hook loaded', flush=True)
