@@ -227,6 +227,38 @@ def debit_wallet(user_id: int, amount: float) -> bool:
 from collections import deque as _deque
 
 
+# ---------------------------------------------------------------------------
+# Bot module helpers (accounts are kept on the persistent volume)
+# ---------------------------------------------------------------------------
+def prepare_main3():
+    """Import the bot module and point its data files at DATA_DIR."""
+    import main3
+    main3.ACCOUNTS_TXT_FILE = str(DATA_DIR / "accounts.txt")
+    main3.ACCOUNTS_FILE = str(DATA_DIR / "accounts.json")
+    main3.CLAN_STATE_FILE = str(DATA_DIR / "clan_state.json")
+    return main3
+
+
+def load_bot_accounts() -> list:
+    try:
+        main3 = prepare_main3()
+        return list(main3.load_accounts() or [])
+    except Exception as exc:
+        print(f"[PANEL] account load failed: {exc}", flush=True)
+        return []
+
+
+async def generate_bot_accounts(count: int, region: str) -> int:
+    """Create new guest accounts. Returns how many were saved."""
+    try:
+        main3 = prepare_main3()
+        created = await main3.auto_generate_accounts(count, region=region)
+        return int(created or 0)
+    except Exception as exc:
+        print(f"[PANEL] account generation failed: {exc}", flush=True)
+        return 0
+
+
 class BotProcess:
     def __init__(self, name, guild_id, region, accounts, user_id):
         self.name = name
@@ -258,27 +290,76 @@ class BotProcess:
 class PanelState:
     def __init__(self):
         self.processes: dict[str, BotProcess] = {}
+        self.jobs: dict[str, dict] = {}
+        self.job_tasks: dict[str, object] = {}
+
+    def job_status(self, name: str) -> dict:
+        return self.jobs.get(name) or {}
 
     async def start_process(self, user_id, guild_id, region="BD") -> dict:
+        """Start the launch flow: accounts first, then guild join, then success."""
         guild_id = str(guild_id or "").strip()
         if not guild_id.isdigit():
             return {"ok": False, "error": "Guild UID numeric hona chahiye"}
         region = str(region or "BD").upper()
         name = f"u{user_id}_g{guild_id}"
+        running_job = self.jobs.get(name)
+        if running_job and not running_job.get("done"):
+            return {"ok": True, "name": name, "stage": running_job.get("stage"),
+                    "message": running_job.get("message")}
         existing = self.processes.get(name)
         if existing and existing.status == "running" and existing.proc and existing.proc.returncode is None:
             await self.stop_process(name)
-        # accounts from hardik_src
+        job = {"name": name, "guild_id": guild_id, "stage": "checking",
+               "message": "Accounts check ho rahe hain...", "ok": False,
+               "done": False, "error": "", "accounts": 0, "started_at": now_str()}
+        self.jobs[name] = job
+        self.job_tasks[name] = asyncio.create_task(
+            self._launch_flow(user_id, name, guild_id, region, job))
+        return {"ok": True, "name": name, "stage": job["stage"], "message": job["message"]}
+
+    async def _launch_flow(self, user_id, name, guild_id, region, job):
         try:
-            import main3
-            accounts = main3.load_accounts()
-        except Exception as e:
-            accounts = []
-        if not accounts:
-            return {"ok": False, "error": "Koi account nahi mila — pehle accounts generate karein"}
-        selected = accounts[-ACCOUNTS_PER_GUILD:]
+            accounts = load_bot_accounts()
+            if len(accounts) < ACCOUNTS_PER_GUILD:
+                need = ACCOUNTS_PER_GUILD - len(accounts)
+                job.update(stage="accounts",
+                           message=f"{need} account bana rahe hain... ismein 1-3 minute lag sakte hain")
+                await generate_bot_accounts(need, region)
+                accounts = load_bot_accounts()
+            if len(accounts) < ACCOUNTS_PER_GUILD:
+                job.update(stage="error", done=True, message="Accounts nahi ban paye",
+                           error=f"Accounts nahi ban paye ({len(accounts)}/{ACCOUNTS_PER_GUILD}). Thodi der baad try karein.")
+                return
+            price = float(get_setting("launch_price", "10") or 10)
+            if not debit_wallet(user_id, price):
+                job.update(stage="error", done=True, message="Balance kam hai",
+                           error=f"Balance kam hai. Launch price ₹{price:g}.")
+                return
+            selected = accounts[-ACCOUNTS_PER_GUILD:]
+            job.update(accounts=len(selected), stage="joining",
+                       message=f"{len(selected)} accounts ready. Guild {guild_id} me join ho rahe hain...")
+            obj = await self._spawn_worker(user_id, name, guild_id, region, selected)
+            if obj is None:
+                job.update(stage="error", done=True, message="Bot start nahi hua",
+                           error=job.get("error") or "Bot start nahi hua.")
+                return
+            joined = await self._wait_for_join(obj)
+            if joined:
+                job.update(stage="success", done=True, ok=True,
+                           message=f"Success! {len(selected)} accounts guild {guild_id} me join ho gaye.")
+            else:
+                job.update(stage="timeout", done=True, message="Join confirm nahi hua",
+                           error="Accounts ready hain, par guild join confirm nahi hua. Bot logs dekhein.")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            job.update(stage="error", done=True, message="Error", error=f"Error: {exc}")
+        finally:
+            self.job_tasks.pop(name, None)
+
+    async def _spawn_worker(self, user_id, name, guild_id, region, selected):
         obj = BotProcess(name=name, guild_id=guild_id, region=region, accounts=selected, user_id=user_id)
-        # record launch
         conn = db_conn()
         cur = conn.execute(
             "INSERT INTO launches (user_id, name, guild_id, region, status, start_time, accounts) VALUES (?,?,?,?,?,?,?)",
@@ -297,14 +378,30 @@ class PanelState:
                 cwd=str(BASE_DIR), env=env)
         except Exception as exc:
             self._update_launch(obj.launch_id, "failed", None)
-            return {"ok": False, "error": f"Launch failed: {exc}"}
+            self.jobs.get(name, {})["error"] = f"Launch failed: {exc}"
+            return None
         obj.pid = obj.proc.pid
         self.processes[name] = obj
         obj.reader_task = asyncio.create_task(self._read_process(obj))
-        # debit wallet
-        price = float(get_setting("launch_price", "10") or 10)
-        debit_wallet(user_id, price)
-        return {"ok": True, "name": name, "pid": obj.pid, "accounts": len(selected)}
+        return obj
+
+    async def _wait_for_join(self, obj, timeout: int = 180) -> bool:
+        markers = ("[clan] join request sent", "already in a clan", "already in clan (saved)")
+        deadline = time.time() + timeout
+        seen = 0
+        while time.time() < deadline:
+            lines = list(obj.lines)
+            for line in lines[seen:]:
+                low = line.lower()
+                if any(marker in low for marker in markers):
+                    return True
+                if "[banned]" in low or "login failed" in low:
+                    return False
+            seen = len(lines)
+            if obj.proc is None or obj.proc.returncode is not None:
+                return False
+            await asyncio.sleep(2)
+        return False
 
     async def _read_process(self, obj: BotProcess):
         assert obj.proc is not None and obj.proc.stdout is not None
@@ -807,6 +904,19 @@ async def handle_bot_launch(request):
     return web.json_response(res)
 
 
+async def handle_bot_launch_status(request):
+    u = require_auth(request)
+    if not u:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    name = str(request.query.get("name") or "")
+    if not name.startswith(f"u{u['id']}_g"):
+        return fail("Not allowed", 403)
+    job = STATE.job_status(name)
+    if not job:
+        return fail("Job not found", 404)
+    return ok(job=job)
+
+
 async def handle_bot_stop(request):
     u = require_auth(request)
     if not u:
@@ -959,6 +1069,7 @@ def build_app():
     app.router.add_get("/api/state", handle_state)
     app.router.add_get("/api/launches", handle_launches)
     app.router.add_post("/api/bot/launch", handle_bot_launch)
+    app.router.add_get("/api/bot/launch/status", handle_bot_launch_status)
     app.router.add_post("/api/bot/stop", handle_bot_stop)
     # funds
     app.router.add_post("/api/fund/create-order", handle_fund_create)
@@ -989,7 +1100,11 @@ async def serve():
 
 
 def run_worker(name, guild, region):
-    import main3
+    try:
+        main3 = prepare_main3()
+    except Exception as exc:
+        print(f"[PANEL] bot module load failed: {exc}", flush=True)
+        return 1
     accounts = main3.load_accounts()[-ACCOUNTS_PER_GUILD:]
     if not accounts:
         print("[PANEL] No accounts available for worker - stopping", flush=True)
@@ -1035,7 +1150,11 @@ def run_worker(name, guild, region):
 
 
 def run_generator(count, region, prefix):
-    import main3
+    try:
+        main3 = prepare_main3()
+    except Exception as exc:
+        print(f"[PANEL] bot module load failed: {exc}", flush=True)
+        return 1
     main3.GEN_NAME_PREFIX = prefix
     try:
         created = asyncio.run(main3.auto_generate_accounts(count, region=region))
