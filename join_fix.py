@@ -52,7 +52,6 @@ def apply(main3):
         return main3
     main3._join_fix_on = True
 
-    # Body-logging version of join_clan (replaces main3.join_clan).
     original_join = getattr(main3, "join_clan", None)
 
     async def join_clan(ad, uid, clan_id, region=None):
@@ -77,7 +76,6 @@ def apply(main3):
             print("[BANNED] %s already in another clan - skipped" % (_CURRENT_UID or uid,), flush=True)
         return (ok, err)
 
-    # Patch _join_clan_impl to capture body. Wrap original if exists.
     if hasattr(main3, "_join_clan_impl"):
         _orig_impl = main3._join_clan_impl
     else:
@@ -125,7 +123,7 @@ def apply(main3):
                     return
                 if not ad:
                     _login_fails += 1
-                    main3.print_error("Login failed %s, retry 2s (fail %d/5)" % (uid, _login_fails))
+                    main3.print_error("Login failed %s, retry 1s (fail %d/5)" % (uid, _login_fails))
                     try:
                         main3.bot_state.update_status(str(uid), "ERROR")
                     except Exception:
@@ -139,7 +137,7 @@ def apply(main3):
                         except Exception:
                             pass
                         return
-                    await asyncio.sleep(2)
+                    await asyncio.sleep(1)
                     continue
                 _login_fails = 0
                 if ad.get("account_id"):
@@ -175,8 +173,6 @@ def apply(main3):
             except Exception as exc:
                 main3.print_error("Error %s: %s, retry 1.5s" % (uid, exc))
                 await asyncio.sleep(1.5)
-
-    # Patch region_hint=None already applied above via process_account_uid_pass call.
 
     main3.join_clan = join_clan
     main3.account_loop_guest = account_loop_guest
