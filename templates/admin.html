@@ -316,7 +316,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
 
     <div class="admin-intro"><div><div class="intro-kicker">JXE GLORY · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, notices, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
 
-    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#quickfund"><i class="fa-solid fa-tags"></i>Price &amp; FamGateway</a><a href="#fund"><i class="fa-solid fa-wallet"></i>Add Fund</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
+    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#telegram"><i class="fa-solid fa-paper-plane"></i>Telegram Bot</a><a href="#quickfund"><i class="fa-solid fa-tags"></i>Price &amp; FamGateway</a><a href="#fund"><i class="fa-solid fa-wallet"></i>Add Fund</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
 
     <!-- Master Quick Controls -->
     <div class="adm-bulk-bar">
@@ -383,6 +383,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
 
                 <div class="card" id="userprice"><div class="card-head"><div class="card-ic"><i class="fa-solid fa-tag"></i></div><div class="card-title">User Price (Lower Price for One User)</div></div><div class="card-body"><div class="info"><i class="fa-solid fa-circle-info"></i><div>Give one user a lower price per credit. He pays less for the same credits. Enter 0 to go back to the default price.</div></div><div class="eng-grid"><div class="field"><label>Username</label><input id="up-user" type="text" placeholder="username"></div><div class="field"><label>Price for 1 credit (₹)</label><input id="up-rate" type="number" min="0" step="0.1" value="0"></div></div><button class="btn btn-gold" style="width:100%;justify-content:center" type="button" onclick="saveUserRate()"><i class="fa-solid fa-tag"></i> Save user price</button><div id="up-msg" class="msg"></div></div></div>
 <div class="card" id="quickfund"><div class="card-head"><div class="card-ic"><i class="fa-solid fa-tags"></i></div><div class="card-title">Price &amp; FamGateway (Quick Edit)</div></div><div class="card-body"><div class="eng-grid"><div class="field"><label>Price per credit (₹)</label><input id="qs-rate" type="number" min="0.01" step="0.1" value="12.5"></div><div class="field"><label>Minimum deposit (Rs)</label><input id="qs-min" type="number" min="1" value="1"></div></div><div class="field"><label>FamGateway API key</label><input id="qs-fg-api" type="password" placeholder="Paste FAMGATEWAY key" autocomplete="off"></div><div class="field"><label>FamGateway URL</label><input id="qs-fg-url" type="text" value="https://famgateway.in"></div><label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:#a9a79b;cursor:pointer"><input id="qs-fg-en" type="checkbox" checked style="width:16px;height:16px"><span>Automatic UPI ON</span></label><button class="btn btn-gold" style="width:100%;justify-content:center;margin-top:10px" type="button" onclick="saveQuickFund()"><i class="fa-solid fa-floppy-disk"></i> Save price &amp; gateway</button><div id="qs-msg" class="msg"></div><div id="qs-status" style="font-size:11.5px;color:#a9a79b;margin-top:6px"></div></div></div>
+<div class="card" id="telegram"><div class="card-head"><div class="card-ic"><i class="fa-solid fa-paper-plane"></i></div><div class="card-title">Telegram Bot</div></div><div class="card-body"><div class="info"><i class="fa-solid fa-circle-info"></i><div>Paste the BotFather token here. The bot runs from this website, so you do not need another server. Get your Telegram ID: open the bot and send /id. Users see only Launch Bot and Add Funds. Admin gets full access.</div></div><div class="field"><label>Bot Token</label><input id="tg-token" type="password" placeholder="123456:ABC..." autocomplete="off"></div><div class="eng-grid"><div class="field"><label>Admin Telegram ID(s)</label><input id="tg-admins" type="text" placeholder="123456789, 987654321"></div><div class="field"><label>Website link</label><input id="tg-site" type="text" value="https://nxkhil-production.up.railway.app"></div></div><label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:#a9a79b;cursor:pointer"><input id="tg-en" type="checkbox" checked style="width:16px;height:16px"><span>Bot ON</span></label><button class="btn btn-gold" style="width:100%;justify-content:center;margin-top:10px" type="button" onclick="saveTelegram()"><i class="fa-solid fa-floppy-disk"></i> Save bot settings</button><div id="tg-msg" class="msg"></div><div id="tg-status" style="font-size:11.5px;color:#a9a79b;margin-top:6px"></div></div></div>
         <div class="card" id="engine">
             <div class="card-head"><div class="card-ic"><i class="fa-solid fa-sliders"></i></div><div class="card-title">Engine Live Tuning</div></div>
             <div class="card-body">
@@ -548,7 +549,7 @@ function showAdminContent(){
 }
 
 async function refreshAll(){
-    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadFundSettings(); loadUsers(); loadNotices(); loadHistory();
+    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadFundSettings(); loadUsers(); loadNotices(); loadHistory(); loadTelegramSettings();
 }
 
 async function checkSession(){
@@ -967,6 +968,46 @@ async function fundAction(id, action){
         const d = await r.json();
         if(d.ok){ toast(action === "approve" ? `Approved +${d.credits || 0} credits` : "Rejected", "success"); loadFundSettings(); loadUsers(); loadStats(); }
         else toast(d.error || "Failed", "error");
+    }catch(e){ toast("Network error", "error"); }
+}
+
+async function loadTelegramSettings(){
+    try{
+        const r = await fetch("/api/admin/bot/settings");
+        const d = await r.json();
+        if(!d.ok) return;
+        const st = d.settings || {};
+        document.getElementById("tg-token").value = st.token || "";
+        document.getElementById("tg-admins").value = (st.admins || []).join(", ");
+        document.getElementById("tg-site").value = st.site_url || "";
+        document.getElementById("tg-en").checked = st.enabled !== false;
+        const s = d.status || {};
+        const el = document.getElementById("tg-status");
+        if(!el) return;
+        if(s.running) el.innerHTML = `<b style="color:#9fdfae">Bot ON${s.username ? " \u00b7 @" + esc(s.username) : ""}</b> \u00b7 handled ${s.handled || 0} messages`;
+        else el.innerHTML = `<b style="color:#ecd084">Bot OFF${s.error ? " \u00b7 " + esc(s.error) : ""}</b>`;
+    }catch(e){}
+}
+
+async function saveTelegram(){
+    const body = {
+        token: document.getElementById("tg-token").value.trim(),
+        admins: document.getElementById("tg-admins").value.trim(),
+        site_url: document.getElementById("tg-site").value.trim(),
+        enabled: document.getElementById("tg-en").checked
+    };
+    const msg = document.getElementById("tg-msg");
+    msg.className = "msg";
+    try{
+        const r = await fetch("/api/admin/bot/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+        const d = await r.json();
+        if(d.ok){
+            const s = d.status || {};
+            msg.className = "msg ok";
+            msg.innerText = s.running ? `\u2705 Bot ON${s.username ? " @" + s.username : ""}` : "Saved, but the bot is not running. Check the token.";
+            toast("Bot settings saved", "success");
+            loadTelegramSettings();
+        } else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
     }catch(e){ toast("Network error", "error"); }
 }
 

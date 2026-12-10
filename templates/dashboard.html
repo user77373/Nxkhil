@@ -2131,7 +2131,7 @@ document.addEventListener("visibilitychange", ()=>{
     if(document.visibilityState === "visible") loadBots();
 });
 
-loadMe().then(()=>{ loadBots(); checkNotices(); loadFundInfo(); });
+loadMe().then(()=>{ loadBots(); checkNotices(); loadFundInfo(); try{ if(location.hash === "#addfund") openFundModal(); }catch(e){} });
 </script>
 </body>
 </html>

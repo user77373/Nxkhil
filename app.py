@@ -72,6 +72,7 @@ import reqClan_pb2
 import infoClan_pb2
 from message_ids import MESSAGE_ID_TO_NAME
 from guest_generator import AccountGenerator, build_login_and_data_payloads
+import telegram_bot
 
 # ==================== CONFIGURATION ====================
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -812,6 +813,36 @@ def _fund_grant_credits(username: str, credits) -> Optional[float]:
     users[username]["credits"] = balance
     save_users(users)
     return balance
+
+
+def _handle_fund_request(rid: str, action: str, actor: str = "admin") -> dict:
+    """Approve or reject one Add Fund request (used by web and Telegram)."""
+    data = load_fund()
+    req = next((r for r in data["requests"] if r.get("id") == rid), None)
+    if not req:
+        return {"ok": False, "error": "Request not found"}
+    if req.get("status") != "pending":
+        return {"ok": False, "error": "Request already handled"}
+    uname = req.get("username")
+    if action == "approve":
+        add = round(float(req.get("credits") or 0), 2)
+        balance = _fund_grant_credits(uname, add)
+        if balance is None:
+            return {"ok": False, "error": "User not found"}
+        req["status"] = "approved"
+        req["handled_at"] = time.time()
+        req["handled_by"] = actor
+        save_fund(data)
+        bot_state.log(f"[FUND] Admin approved {uname}: +{add} credits (Rs {req.get('amount')})", "success")
+        return {"ok": True, "new_balance": balance, "credits": add, "username": uname}
+    if action == "reject":
+        req["status"] = "rejected"
+        req["handled_at"] = time.time()
+        req["handled_by"] = actor
+        save_fund(data)
+        bot_state.log(f"[FUND] Admin rejected {uname} request (UTR {req.get('utr')})", "warn")
+        return {"ok": True, "username": uname}
+    return {"ok": False, "error": "Invalid action"}
 
 
 def load_notices() -> list:
@@ -4418,35 +4449,8 @@ async def api_admin_fund_action(request):
     body = await request.json()
     rid = str(body.get("id") or "").strip()
     action = str(body.get("action") or "").strip().lower()
-    data = load_fund()
-    req = next((r for r in data["requests"] if r.get("id") == rid), None)
-    if not req:
-        return aiohttp.web.json_response({"ok": False, "error": "Request not found"})
-    if req.get("status") != "pending":
-        return aiohttp.web.json_response({"ok": False, "error": "Request already handled"})
-    if action == "approve":
-        users = load_users()
-        uname = req.get("username")
-        if uname not in users:
-            return aiohttp.web.json_response({"ok": False, "error": "User not found"})
-        add = round(float(req.get("credits") or 0), 2)
-        balance = _fund_grant_credits(uname, add)
-        if balance is None:
-            return aiohttp.web.json_response({"ok": False, "error": "User not found"})
-        req["status"] = "approved"
-        req["handled_at"] = time.time()
-        req["handled_by"] = s["username"]
-        save_fund(data)
-        bot_state.log(f"[FUND] Admin approved {uname}: +{add} credits (Rs {req.get('amount')})", "success")
-        return aiohttp.web.json_response({"ok": True, "new_balance": balance, "credits": add})
-    if action == "reject":
-        req["status"] = "rejected"
-        req["handled_at"] = time.time()
-        req["handled_by"] = s["username"]
-        save_fund(data)
-        bot_state.log(f"[FUND] Admin rejected {req.get('username')} request (UTR {req.get('utr')})", "warn")
-        return aiohttp.web.json_response({"ok": True})
-    return aiohttp.web.json_response({"ok": False, "error": "Invalid action"})
+    result = _handle_fund_request(rid, action, s["username"])
+    return aiohttp.web.json_response(result)
 
 
 async def api_admin_fund_settings(request):
@@ -4654,9 +4658,57 @@ async def api_fund_fg_qr(request):
         return aiohttp.web.json_response({"ok": False, "error": "Could not load QR"}, status=404)
 
 
+async def api_admin_bot_settings(request):
+    """Save the Telegram bot token / admin IDs and show the live bot status."""
+    s = _current_user(request)
+    if not s or not s.get("is_admin"):
+        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
+    if request.method == "POST":
+        body = await request.json()
+        cfg = telegram_bot.load_config()
+        if "token" in body:
+            cfg["token"] = str(body.get("token") or "").strip()
+        if "site_url" in body:
+            cfg["site_url"] = str(body.get("site_url") or "").strip().rstrip("/")
+        if "admins" in body:
+            cfg["admins"] = telegram_bot._clean_admins(body.get("admins"))
+        if "enabled" in body:
+            cfg["enabled"] = bool(body.get("enabled"))
+        telegram_bot.save_config(cfg)
+        await telegram_bot.CONTROLLER.apply()
+        bot_state.log("[BOT] Telegram settings saved (admin)", "info")
+    cfg = telegram_bot.load_config()
+    return aiohttp.web.json_response({
+        "ok": True,
+        "settings": {
+            "token": cfg["token"],
+            "enabled": cfg["enabled"],
+            "admins": cfg["admins"],
+            "site_url": cfg["site_url"],
+        },
+        "status": telegram_bot.CONTROLLER.status(),
+    })
+
+
+async def _start_telegram_bot(app):
+    try:
+        await telegram_bot.CONTROLLER.apply()
+    except Exception as exc:
+        print(f"[BOT] start failed: {exc}")
+
+
+async def _stop_telegram_bot(app):
+    try:
+        await telegram_bot.CONTROLLER.stop()
+    except Exception:
+        pass
+
+
 def create_web_app() -> aiohttp.web.Application:
     app = aiohttp.web.Application()
     _backfill_team_owners()
+    app.on_startup.append(_start_telegram_bot)
+    app.on_cleanup.append(_stop_telegram_bot)
 
     # Route mappings
     app.router.add_get("/", serve_login)
@@ -4732,6 +4784,8 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_post("/api/admin/fund/action", api_admin_fund_action)
     app.router.add_get("/api/admin/fund/settings", api_admin_fund_settings)
     app.router.add_post("/api/admin/fund/settings", api_admin_fund_settings)
+    app.router.add_get("/api/admin/bot/settings", api_admin_bot_settings)
+    app.router.add_post("/api/admin/bot/settings", api_admin_bot_settings)
 
     return app
 
