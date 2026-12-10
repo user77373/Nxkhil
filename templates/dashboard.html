@@ -1891,11 +1891,12 @@ function renderFundInfo(d){
     _fundRate = rate; _fundMin = minAmt;
     const amtEl = document.getElementById("fund-amount");
     if(amtEl){ amtEl.min = minAmt; if((parseInt(amtEl.value, 10) || 0) < minAmt) amtEl.value = Math.max(minAmt, parseInt(st.price, 10) || minAmt); }
-    const plan = `1 credit = \u20b9${rate} \u00b7 minimum \u20b9${minAmt}`;
+    const r4 = Math.round(rate * 400) / 100, r8 = Math.round(rate * 800) / 100;
+    const plan = `\u20b9${r4} = 4 credits \u00b7 \u20b9${r8} = 8 credits \u00b7 minimum \u20b9${minAmt}`;
     const planEl = document.getElementById("fund-plan");
     if(planEl) planEl.innerText = plan;
     const sub = document.getElementById("bb-sub");
-    if(sub) sub.innerHTML = `<span><b>\u20b9${rate} = 1 credit</b></span><span>UPI / FamPay</span>`;
+    if(sub) sub.innerHTML = `<span><b>\u20b9${r4} = 4 credits</b></span><span>UPI / FamPay</span>`;
     const note = document.getElementById("fund-note");
     if(note) note.innerText = st.note || "";
     const fg = d.famgateway || {};

@@ -381,7 +381,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
             </div>
         </div>
 
-        <div class="card" id="quickfund"><div class="card-head"><div class="card-ic"><i class="fa-solid fa-tags"></i></div><div class="card-title">Price &amp; FamGateway (Quick Edit)</div></div><div class="card-body"><div class="eng-grid"><div class="field"><label>Rupees per 1 credit</label><input id="qs-rate" type="number" min="0.01" step="0.1" value="12.5"></div><div class="field"><label>Minimum deposit (Rs)</label><input id="qs-min" type="number" min="1" value="1"></div></div><div class="field"><label>FamGateway API key</label><input id="qs-fg-api" type="password" placeholder="Paste FAMGATEWAY key" autocomplete="off"></div><div class="field"><label>FamGateway URL</label><input id="qs-fg-url" type="text" value="https://famgateway.in"></div><label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:#a9a79b;cursor:pointer"><input id="qs-fg-en" type="checkbox" checked style="width:16px;height:16px"><span>Automatic UPI ON</span></label><button class="btn btn-gold" style="width:100%;justify-content:center;margin-top:10px" type="button" onclick="saveQuickFund()"><i class="fa-solid fa-floppy-disk"></i> Save price &amp; gateway</button><div id="qs-msg" class="msg"></div><div id="qs-status" style="font-size:11.5px;color:#a9a79b;margin-top:6px"></div></div></div>
+        <div class="card" id="quickfund"><div class="card-head"><div class="card-ic"><i class="fa-solid fa-tags"></i></div><div class="card-title">Price &amp; FamGateway (Quick Edit)</div></div><div class="card-body"><div class="eng-grid"><div class="field"><label>Price per credit (₹)</label><input id="qs-rate" type="number" min="0.01" step="0.1" value="12.5"></div><div class="field"><label>Minimum deposit (Rs)</label><input id="qs-min" type="number" min="1" value="1"></div></div><div class="field"><label>FamGateway API key</label><input id="qs-fg-api" type="password" placeholder="Paste FAMGATEWAY key" autocomplete="off"></div><div class="field"><label>FamGateway URL</label><input id="qs-fg-url" type="text" value="https://famgateway.in"></div><label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:#a9a79b;cursor:pointer"><input id="qs-fg-en" type="checkbox" checked style="width:16px;height:16px"><span>Automatic UPI ON</span></label><button class="btn btn-gold" style="width:100%;justify-content:center;margin-top:10px" type="button" onclick="saveQuickFund()"><i class="fa-solid fa-floppy-disk"></i> Save price &amp; gateway</button><div id="qs-msg" class="msg"></div><div id="qs-status" style="font-size:11.5px;color:#a9a79b;margin-top:6px"></div></div></div>
         <div class="card" id="engine">
             <div class="card-head"><div class="card-ic"><i class="fa-solid fa-sliders"></i></div><div class="card-title">Engine Live Tuning</div></div>
             <div class="card-body">
@@ -441,7 +441,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
             </div>
             <div class="eng-grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
                 <div class="eng-grid" style="grid-template-columns:130px 150px 1fr;margin-top:10px">
-                    <div class="field" style="margin:0"><label>Rupees per 1 credit</label><input id="fs-rate" type="number" min="0.01" step="0.1" value="12.5"></div>
+                    <div class="field" style="margin:0"><label>Price per credit (₹)</label><input id="fs-rate" type="number" min="0.01" step="0.1" value="12.5"></div>
                     <div class="field" style="margin:0"><label>Minimum deposit (Rs)</label><input id="fs-min" type="number" min="1" value="1"></div>
                     <div class="field" style="margin:0"><label>Rate preview</label><input id="fs-rate-hint" type="text" readonly value="Rs 50 = 4 credits"></div>
                 </div>
@@ -847,7 +847,7 @@ async function loadFundSettings(){
         document.getElementById("fs-rate").value = rate;
         document.getElementById("fs-min").value = st.min_amount || 1;
         const rh = document.getElementById("fs-rate-hint");
-        if(rh) rh.value = `Rs ${rate} = 1 credit, Rs 100 = ${(100 / rate).toFixed(2)} credits`;
+        if(rh) rh.value = `Rs ${Math.round(rate*400)/100} = 4 credits, Rs ${Math.round(rate*800)/100} = 8 credits`;
         const keySet = !!(st.famgateway_api && String(st.famgateway_api).trim());
         const fgSt = document.getElementById("fs-fg-status");
         if(fgSt){
@@ -898,7 +898,7 @@ async function saveFundSettings(){
     try{
         const r = await fetch("/api/admin/fund/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
         const d = await r.json();
-        if(d.ok){ msg.className = "msg ok"; msg.innerText = `\u2705 Saved: 1 credit = Rs ${d.settings.credit_rate}, minimum Rs ${d.settings.min_amount}`; toast("Plan saved", "success"); loadFundSettings(); }
+        if(d.ok){ const rr = Number(d.settings.credit_rate) || 12.5; msg.className = "msg ok"; msg.innerText = `\u2705 Saved: Rs ${Math.round(rr*400)/100} = 4 credits, Rs ${Math.round(rr*800)/100} = 8 credits, minimum Rs ${d.settings.min_amount}`; toast("Plan saved", "success"); loadFundSettings(); }
         else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
     }catch(e){ toast("Network error", "error"); }
 }
@@ -918,7 +918,7 @@ async function saveQuickFund(){
     try{
         const r = await fetch("/api/admin/fund/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
         const d = await r.json();
-        if(d.ok){ msg.className = "msg ok"; msg.innerText = `\u2705 Saved: 1 credit = Rs ${d.settings.credit_rate}, min Rs ${d.settings.min_amount}`; toast("Price & gateway saved", "success"); loadFundSettings(); }
+        if(d.ok){ const rr = Number(d.settings.credit_rate) || 12.5; msg.className = "msg ok"; msg.innerText = `\u2705 Saved: Rs ${Math.round(rr*400)/100} = 4 credits, Rs ${Math.round(rr*800)/100} = 8 credits, minimum Rs ${d.settings.min_amount}`; toast("Price & gateway saved", "success"); loadFundSettings(); }
         else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
     }catch(e){ msg.className = "msg err"; msg.innerText = "Network error"; }
 }
