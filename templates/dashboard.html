@@ -7,6 +7,7 @@
 <title>JXE GLORY — Panel</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 <style>
 @import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap");
 
@@ -512,6 +513,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <div id="fund-fg-wrap" style="margin:12px 0;display:none">
             <button class="launch-btn" type="button" id="fund-fg-btn" onclick="startFamGateway()"><i class="fa-solid fa-bolt"></i><span id="fund-fg-text">Pay now (credits come automatically)</span></button>
             <div id="fund-fg-msg" class="msg"></div>
+            <div id="fund-qr-box" style="display:none;text-align:center;margin:12px 0 4px">
+                <div style="display:inline-block;background:#fff;border-radius:14px;padding:10px"><img id="fund-qr-img" alt="UPI QR code" style="display:none;width:210px;height:210px;object-fit:contain"><div id="fund-qr-code" style="display:none"></div></div>
+                <div style="font-size:12px;color:#a9a79b;margin-top:8px">Scan with any UPI app (FamPay, GPay, PhonePe). Payment is checked here automatically.</div>
+                <a id="fund-qr-link" href="#" target="_blank" rel="noopener" style="display:none;font-size:12px;color:#ecd084;margin-top:6px">Payment page not opening? Tap here</a>
+            </div>
         </div>
         <div class="fund-list-title" id="fund-manual-title" style="display:none">Or pay by UPI and send the UTR</div>
         <div class="field" style="margin:12px 0"><label>UPI ID (FamPay / any UPI app)</label>
@@ -1982,16 +1988,58 @@ async function startFamGateway(){
     const msg = document.getElementById("fund-fg-msg");
     if(msg){ msg.className = "msg"; msg.innerText = "Creating payment order..."; }
     stopFgTimer();
+    hideFundQr();
     try{
         const amount = parseInt(document.getElementById("fund-amount").value, 10) || 0;
         const r = await fetch("/api/fund/famgateway/create", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({amount})});
         const d = await r.json();
         if(!d.ok){ if(msg){ msg.className="msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); } return; }
-        const url = d.checkout_url || d.qr_url || "";
-        if(url) window.open(url, "_blank");
-        if(msg){ msg.className="msg"; msg.innerText = "Payment page opened. After you pay, credits are added here automatically."; }
+        const shown = showFundQr(d);
+        if(msg){
+            msg.className = shown ? "msg ok" : "msg";
+            msg.innerText = shown ? "Scan the QR below and pay. Credits are added here automatically." : "Payment page opened. After you pay, credits are added here automatically.";
+        }
         pollFamGateway(d.order_id);
     }catch(e){ if(msg){ msg.className="msg err"; msg.innerText = "Network error"; } }
+}
+function showFundQr(d){
+    const box = document.getElementById("fund-qr-box");
+    if(!box) return false;
+    const img = document.getElementById("fund-qr-img");
+    const codeDiv = document.getElementById("fund-qr-code");
+    const link = document.getElementById("fund-qr-link");
+    const upi = (d.upi_intent || "").trim();
+    const qrUrl = d.qr_url ? ("/api/fund/famgateway/qr?order_id=" + encodeURIComponent(d.order_id)) : "";
+    img.style.display = "none";
+    codeDiv.style.display = "none";
+    codeDiv.innerHTML = "";
+    let shown = false;
+    if(upi && typeof QRCode !== "undefined"){
+        try{
+            new QRCode(codeDiv, {text: upi, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M});
+            codeDiv.style.display = "block";
+            shown = true;
+        }catch(e){}
+    }
+    if(!shown && qrUrl){
+        img.onload = () => { img.style.display = "block"; };
+        img.onerror = () => { img.style.display = "none"; };
+        img.src = qrUrl;
+        img.style.display = "block";
+        shown = true;
+    }
+    const page = (d.checkout_url || d.qr_url || "").trim();
+    if(page && page.indexOf("http") === 0){ link.href = page; link.style.display = "inline-block"; } else { link.style.display = "none"; }
+    box.style.display = shown ? "block" : (page ? "block" : "none");
+    return shown;
+}
+function hideFundQr(){
+    const box = document.getElementById("fund-qr-box");
+    if(box) box.style.display = "none";
+    const img = document.getElementById("fund-qr-img");
+    if(img){ img.src = ""; img.style.display = "none"; }
+    const codeDiv = document.getElementById("fund-qr-code");
+    if(codeDiv){ codeDiv.innerHTML = ""; codeDiv.style.display = "none"; }
 }
 function pollFamGateway(orderId){
     stopFgTimer();
@@ -2013,9 +2061,9 @@ function pollFamGateway(orderId){
                 if(msg){ msg.className="msg err"; msg.innerText = "Payment was not completed. Try again."; }
             }
         }catch(e){}
-    }, 5000);
+    }, 3000);
 }
-function closeFundModal(){ stopFgTimer(); document.getElementById("fund-modal").classList.remove("active"); }
+function closeFundModal(){ stopFgTimer(); hideFundQr(); document.getElementById("fund-modal").classList.remove("active"); }
 
 // Notice system
 function contactTelegram(){

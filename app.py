@@ -4473,6 +4473,9 @@ async def api_fund_fg_create(request):
         "amount": amount,
         "status": "pending",
         "gateway": "famgateway",
+        "qr_url": res.get("qr_url") or "",
+        "checkout_url": res.get("checkout_url") or "",
+        "upi_intent": res.get("upi_intent") or "",
         "created": time.time(),
     }
     async with _FG_LOCK:
@@ -4559,6 +4562,35 @@ async def api_fund_fg_status(request):
     return aiohttp.web.json_response({"ok": True, "status": "pending"})
 
 
+async def api_fund_fg_qr(request):
+    """Send the FamGateway QR image through our server, so users stay on the site."""
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Login required"}, status=401)
+    order_id = str(request.query.get("order_id") or "").strip()
+    data = load_fund()
+    order = next((o for o in data.get("fg_orders") or [] if str(o.get("order_id")) == order_id), None)
+    if not order:
+        return aiohttp.web.json_response({"ok": False, "error": "Order not found"}, status=404)
+    if order.get("username") != s["username"] and not _is_admin(s):
+        return aiohttp.web.json_response({"ok": False, "error": "This order is not yours"}, status=403)
+    qr_url = str(order.get("qr_url") or "").strip()
+    if not qr_url.startswith("http"):
+        return aiohttp.web.json_response({"ok": False, "error": "No QR image for this order"}, status=404)
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout) as sess:
+            async with sess.get(qr_url, allow_redirects=True) as resp:
+                ctype = str(resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                body = await resp.read()
+                if resp.status != 200 or not ctype.startswith("image/") or len(body) > 2_000_000:
+                    return aiohttp.web.json_response({"ok": False, "error": "QR image is not available"}, status=404)
+                return aiohttp.web.Response(body=body, content_type=ctype,
+                                            headers={"Cache-Control": "private, max-age=300"})
+    except Exception:
+        return aiohttp.web.json_response({"ok": False, "error": "Could not load QR"}, status=404)
+
+
 def create_web_app() -> aiohttp.web.Application:
     app = aiohttp.web.Application()
     _backfill_team_owners()
@@ -4613,6 +4645,7 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_post("/api/fund/request", api_fund_request)
     app.router.add_post("/api/fund/famgateway/create", api_fund_fg_create)
     app.router.add_get("/api/fund/famgateway/status", api_fund_fg_status)
+    app.router.add_get("/api/fund/famgateway/qr", api_fund_fg_qr)
 
     # Admin APIs
     app.router.add_post("/api/admin/login", api_admin_login)
