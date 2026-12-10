@@ -1,1 +1,1 @@
-web: python panel.py
+web: python app.py

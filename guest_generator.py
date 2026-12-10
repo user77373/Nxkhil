@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-YDVxCH BR RANK GLORY — Non-Active & Fast Guest Account Generator
-Integrated from Guest Generator reference for YDVxCH Web System.
-Default: 4 accounts, YDVxCH prefix, Non-Active mode.
+JXE BR RANK GLORY — Non-Active & Fast Guest Account Generator
+Integrated from Guest Generator reference for JXE Web System.
+Default: 4 accounts, JXE prefix, Non-Active mode.
+
+Guest functions (register_guest, get_token, send_major_register,
+send_newbie, send_choose_region) now use gen.py logic.
 """
 
 import hmac
@@ -56,7 +59,7 @@ class Config:
     UNITY_VERSION = "2018.4.12f1"
 
     URL_GUEST_REGISTER = "https://100067.connect.garena.com/api/v2/oauth/guest:register"
-    URL_TOKEN_GRANT = "https://100067.connect.garena.com/api/v2/oauth/guest/token:grant"
+    URL_TOKEN_GRANT = "https://100067.connect.garena.com/oauth/guest/token/grant"
     URL_MAJOR_LOGIN = "https://loginbp.ppmainecoonghj.com/MajorLogin"
     URL_MAJOR_REGISTER = "https://loginbp.ppmainecoonghj.com/MajorRegister"
     URL_NEWBIE_CHOICE = "https://loginbp.ppmainecoonghj.com/ChooseNewbieChoice"
@@ -68,9 +71,9 @@ class Config:
         "SAC": "es", "LK": "en", "VN": "vi", "BR": "pt", "NA": "en"
     }
 
-    BRAND = "YDVxCH"
-    PASSWORD_PREFIX = "YDVxCH"
-    NICK_PREFIX = "YDVxCH"
+    BRAND = "JXE"
+    PASSWORD_PREFIX = "JXE"
+    NICK_PREFIX = "JXE"
 
 
 # Regional IP pools for authentic MajorLogin registration
@@ -83,9 +86,12 @@ REGIONAL_IPS = {
     "PK": ["110.37.224.15", "182.185.120.25"],
 }
 
+# India-specific IP pool (RishuXMaJor uses 27.59.76.x)
+INDIA_IPS = ["27.59.76.116", "27.59.76.15", "27.59.76.100", "27.59.76.200"]
+
 REGIONAL_AREAS = {
     "BD": [("Dhaka", "A"), ("Chittagong", "B"), ("Rajshahi", "C"), ("Sylhet", "E"), ("Khulna", "D")],
-    "IND": [("Mumbai", "A"), ("Delhi", "B"), ("Bangalore", "C"), ("Kolkata", "D")],
+    "IND": [("Mumbai", "A"), ("Delhi", "B"), ("Bangalore", "C"), ("Kolkata", "D"), ("New Delhi", "DL")],
     "ME": [("Riyadh", "A"), ("Dubai", "B"), ("Jeddah", "C"), ("Cairo", "D")],
     "SG": [("Singapore", "A")],
     "ID": [("Jakarta", "A"), ("Surabaya", "B"), ("Bandung", "C")],
@@ -193,10 +199,19 @@ def decode_protobuf_dict(data: bytes) -> dict:
 
 
 def create_proto(fields: Dict[Any, Any]) -> bytes:
+    """
+    Serialize dict to protobuf.
+    NOTE: empty dict values are SKIPPED (RishuXMaJor field 102 = {} means
+    'do not send this field at all'). Empty strings are still emitted as
+    length-delimited zero-length fields.
+    """
     buf = bytearray()
     for fn in sorted(int(k) for k in fields.keys()):
         value = fields[fn] if fn in fields else fields.get(str(fn))
         if value is None:
+            continue
+        # Skip empty dict → field not sent (RishuXMaJor field 102 = {})
+        if isinstance(value, dict) and not value:
             continue
         if isinstance(value, bool):
             buf.extend(encode_varint((fn << 3) | 0))
@@ -252,8 +267,8 @@ def _save_device_entry(uid_key: str, device_id: str, client_ip: str, dev_tuple: 
             pass
 
 
-def generate_random_name(prefix: str = "YDVxCH") -> str:
-    clean_pfx = (prefix or "YDVxCH").strip().rstrip("_")
+def generate_random_name(prefix: str = "JXE") -> str:
+    clean_pfx = (prefix or "JXE").strip().rstrip("_")
     chars = string.ascii_uppercase + string.digits
     suffix = "".join(random.choices(chars, k=5))
     return f"{clean_pfx}_{suffix}"
@@ -307,103 +322,222 @@ def fetch_version_config(region: str = "BD", session: Optional[requests.Session]
     return res
 
 
-_REAL_CLIENT_PROFILE = {
-    8:  "Android OS 10 / API-29 (QQ3A.200805.001/135998ea76)",
+# ==================== PAYLOAD PROFILES (RishuXMaJor-style) ====================
+
+# Profil MajorLogin — identik dengan _build_major_login() di RishuXMaJor.py
+_MAJOR_LOGIN_PROFILE = {
+    4:  "free fire",
+    5:  1,
+    7:  "2.133.21",                                 # max client version
+    8:  "Android OS 10 / API-29 (QP1A.190711.020/1617006012)",
     9:  "Handheld",
-    12: 1666,
-    13: 750,
-    14: "400",
-    15: "ARM64 FP ASIMD AES | 2304 | 8",
-    16: 5602,
-    17: "Adreno (TM) 618",
-    18: "OpenGL ES 3.2 V@415.0 (GIT@29668c6, I386ada412e, 1599643163) (Date:09/09/20)",
+    10: "Vi India",
+    11: "WIFI",
+    12: 1600,
+    13: 720,
+    14: "320",
+    15: "ARM64 FP ASIMD AES | 2301 | 8",
+    16: 2799,
+    17: "PowerVR Rogue GE8320",
+    18: "OpenGL ES 3.2 build 1.11@5425693",
+    19: None,                                        # device_id — runtime
+    20: None,                                        # client_ip — runtime
+    21: "en",
+    22: None,                                        # open_id — runtime
+    23: "4",                                         # platform
     24: "Handheld",
-    25: "Xiaomi POCO X3",
-    57: "7428b253defc164018c604a1ebbfebdf",
-    60: 107339,
-    61: 98183,
-    62: 2477,
-    63: 673,
-    64: 98311,
-    65: 107339,
-    66: 98311,
-    67: 107339,
-    74: "/data/app/com.dts.freefireth-cXks8_q21Wm61sLpm1Mwkw==/lib/arm64",
-    77: "b8e0cd5e295eee42f5860d3c86e483dd|/data/app/com.dts.freefireth-cXks8_q21Wm61sLpm1Mwkw==/base.apk",
-    90: "Mymensingh",
-    91: "H",
-    94: "KqsHTwUcsotzm7T5wpHoa7zprR/0nb96MPMDflVhet3xaqMVtM9nR8cyff0bn0DL/AqN+M57YFwW+60+kUocBgoAwICMqslgRX9NHghmHqoVcF9O",
-    96: '{"cur_rate":[50,30,60,90,120],"support_etc2":false}',
-    104: 25589,
+    25: "realme RMX2189",
+    26: "IND",
+    29: None,                                        # access_token — runtime
+    30: 1,
+    41: "Vi India",
+    42: "WIFI",
+    57: "1ac4b80ecf0478a44203bf8fac6120f5",
+    60: 19799,
+    61: 398,
+    62: 5056,
+    64: 630,
+    65: 19999,
+    66: 398,
+    67: 19799,
+    73: 1,
+    74: "/data/app/com.dts.freefiremax-wM_nCGkPxQvCg13Ysj9JlQ==/lib/arm64",
+    76: 2,
+    77: "38f4751a330688ab124c2c804cec90a5|/data/app/com.dts.freefiremax-wM_nCGkPxQvCg13Ysj9JlQ==/base.apk",
+    78: 2,
+    79: 2,
+    81: "64",
+    83: "2019118527",
+    85: 3,
+    86: "OpenGLES3",
+    87: 3071,
+    88: 4,
+    92: 26920,
+    93: "android_max",                                # NOT "android"
+    94: "KqsHT6NSaJMIoBpF19ueWylT2LLilQWlyDB5nQyQ2jsLu3lEd8JXKTxMx65YpoRiQkxpKiSBnUtmwpxCc5vDg6wfBGbnRWlykj7m2+kr9/ErkBD9",
+    95: 111207,
+    96: '{"cur_rate":null,"support_etc2":true}',
+    97: 1,
+    99: "4",
+    100: "4",
+    102: {},                                         # empty dict → field not sent
+    104: 13135,
     105: 1,
-    106: "https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|a4332cb1c1a84e51dd77441e4856ed5a",
-    107: DEFAULT_VERCFG_SIGN,
+    106: "https://dl-tata.freefireind.in/live/ABHotUpdates/|https://core-tata.freefireind.in/live/ABHotUpdates/|b6756df94c9ff39b46f783f0998378a7",
+    107: "1.ba9dc3de1bf701c3",
 }
 
+# Profil GetLoginData — identik dengan get_login_data() di RishuXMaJor.py
+_GET_LOGIN_DATA_PROFILE = {
+    4:  "free fire",
+    5:  1,
+    8:  "Android OS 15 / API-35",
+    9:  "Handheld",
+    10: "airtel",
+    11: "CarrierDataNetwork",
+    12: 2400,
+    13: 1080,
+    14: "400",
+    15: "ARM64 FP ASIMD AES | 4800 | 8",
+    16: 7461,
+    17: "Adreno (TM) 710",
+    18: "OpenGL ES 3.2",
+    19: None,                                        # device_id — runtime
+    20: None,                                        # client_ip — runtime
+    21: "en",
+    22: None,                                        # open_id — runtime
+    23: "4",
+    24: "Handheld",
+    25: "motorola moto g96 5G",
+    26: "IND",
+    29: None,                                        # JWT / access_token — runtime
+    30: 1,
+    41: "airtel",
+    42: "4G",
+    57: "1ac4b80ecf0478a44203bf8fac6120f5",
+    60: 111316,
+    61: 73226,
+    62: 690,
+    64: 73354,
+    65: 111316,
+    66: 73354,
+    67: 111316,
+    73: 3,
+    74: "/data/app/arm64",
+    76: 2,
+    77: "apk",
+    78: 2,
+    79: 2,
+    81: "64",
+    83: "2019118527",
+    85: 3,
+    86: "OpenGLES3",
+    87: 4095,
+    88: 4,
+    90: "New Delhi",
+    91: "DL",
+    92: 12573,
+    93: "android_max",
+    94: "KqsHT0wswggWbev04P17TGvl/w+c875HviaAj4qL+YhymI7Psonj/aQgNTNLf+4nm1LzYE6DxxzpZH9FX0Kt119zYuGdivC/V7aWpj4/HNhVAwJy",
+    95: 111107,
+    96: '{"cur_rate":[60,90,120,144],"support_etc2":true}',
+    97: 1,
+    99: "0",                                         # "0" — same as RishuXMaJor
+    100: "4",
+    102: "",                                         # empty string
+    104: 95926,
+    105: 1,
+    106: "https://dl.cdn.freefiremobile.com/live/ABHotUpdates/|https://dl-core.cdn.freefiremobile.com/live/ABHotUpdates/|a4332cb1c1a84e51dd77441e4856ed5a",
+    107: "1.7a99d677ab872769",
+}
+
+
 def build_login_and_data_payloads(
-    access_token: str, open_id: str, platform: Any, game_version: str,
-    lang_code: str = "en", region: str = "BD", client_ip: Optional[str] = None,
-    device_id: Optional[str] = None, device_profile: Optional[Dict[str, Any]] = None
+    access_token: str,
+    open_id: str,
+    platform: Any,
+    game_version: str,
+    lang_code: str = "en",
+    region: str = "BD",
+    client_ip: Optional[str] = None,
+    device_id: Optional[str] = None,
+    device_profile: Optional[Dict[str, Any]] = None,
+    jwt_token: Optional[str] = None,
 ) -> Tuple[bytes, bytes]:
+    """
+    Membangun payload MajorLogin dan GetLoginData dengan struktur
+    identik RishuXMaJor.py (_build_major_login + get_login_data).
+    """
     device_id = device_id or f"Google|{uuid.uuid4()}"
     plat_str = str(platform)
-    plat_int = int(platform) if str(platform).isdigit() else 4
-    now_str_val = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now_str_val = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     reg_upper = region.upper()
-    if not client_ip or client_ip == "direct":
-        ip_pool = REGIONAL_IPS.get(reg_upper, REGIONAL_IPS["BD"])
-        client_ip = random.choice(ip_pool)
 
-    major_login = dict(_REAL_CLIENT_PROFILE)
-    area_city, area_state = random.choice(REGIONAL_AREAS.get(reg_upper, REGIONAL_AREAS["BD"]))
-    major_login[90] = area_city
-    major_login[91] = area_state
-    major_login[107] = _VERCFG_SIGN_CACHE.get(reg_upper, DEFAULT_VERCFG_SIGN)
-    if isinstance(device_profile, dict):
-        if device_profile.get("system_software"): major_login[8] = str(device_profile["system_software"])
-        if device_profile.get("gpu_renderer"): major_login[17] = str(device_profile["gpu_renderer"])
-        if device_profile.get("gpu_version"): major_login[18] = str(device_profile["gpu_version"])
-        if device_profile.get("model"): major_login[25] = str(device_profile["model"])
+    # ── Client IP: RishuXMaJor uses India IPs (27.59.76.x) ──
+    if not client_ip or client_ip == "direct":
+        if reg_upper == "IND":
+            client_ip = random.choice(INDIA_IPS)
+        else:
+            ip_pool = REGIONAL_IPS.get(reg_upper, REGIONAL_IPS["BD"])
+            client_ip = random.choice(ip_pool)
+
+    # ── MAJOR LOGIN PAYLOAD ──
+    major_login = dict(_MAJOR_LOGIN_PROFILE)
     major_login.update({
         3:   now_str_val,
-        4:   "free fire",
-        5:   1 if plat_str in ("1", "4") else plat_int,
-        7:   str(game_version),
-        11:  "WIFI",
         19:  device_id,
         20:  client_ip,
-        21:  lang_code,
+        21:  lang_code or "en",
         22:  str(open_id),
         23:  plat_str,
         26:  reg_upper,
         29:  str(access_token),
-        30:  1,
-        42:  "WIFI",
-        73:  2,
-        76:  1,
-        78:  3,
-        79:  2,
-        81:  "64",
-        83:  "2019121229",
-        85:  3,
-        86:  "OpenGLES2",
-        87:  4095,
-        88:  plat_int,
-        92:  random.randint(5000, 9000),
-        93:  "android",
-        95:  111207,
-        97:  1,
-        98:  1,
         99:  plat_str,
         100: plat_str,
-        102: _FIELD_102_BYTES,
     })
 
-    get_login_data = dict(major_login)
-    get_login_data[99] = "0"
-    get_login_data[103] = 1
+    # Per-device overrides (MajorLogin)
+    if isinstance(device_profile, dict):
+        if device_profile.get("system_software"):
+            major_login[8] = str(device_profile["system_software"])
+        if device_profile.get("gpu_renderer"):
+            major_login[17] = str(device_profile["gpu_renderer"])
+        if device_profile.get("gpu_version"):
+            major_login[18] = str(device_profile["gpu_version"])
+        if device_profile.get("model"):
+            major_login[25] = str(device_profile["model"])
 
+    # ── GET LOGIN DATA PAYLOAD ──
+    # RishuXMaJor uses JWT (not access_token) at field 29
+    auth_field_29 = str(jwt_token) if jwt_token else str(access_token)
+    get_login_data = dict(_GET_LOGIN_DATA_PROFILE)
+    get_login_data.update({
+        3:   now_str_val,
+        7:   game_version or "1.134.21",
+        19:  device_id,
+        20:  client_ip,
+        21:  lang_code or "en",
+        22:  str(open_id),
+        23:  plat_str,
+        26:  reg_upper,
+        29:  auth_field_29,
+        99:  "0",
+        100: plat_str,
+    })
+
+    # Per-device overrides (GetLoginData)
+    if isinstance(device_profile, dict):
+        if device_profile.get("system_software"):
+            get_login_data[8] = str(device_profile["system_software"])
+        if device_profile.get("gpu_renderer"):
+            get_login_data[17] = str(device_profile["gpu_renderer"])
+        if device_profile.get("gpu_version"):
+            get_login_data[18] = str(device_profile["gpu_version"])
+        if device_profile.get("model"):
+            get_login_data[25] = str(device_profile["model"])
+
+    # ── AES-CBC ENCRYPT ──
     cipher1 = AES.new(Config.AES_KEY, AES.MODE_CBC, Config.AES_IV)
     enc_ml = cipher1.encrypt(pad(create_proto(major_login), AES.block_size))
 
@@ -413,112 +547,216 @@ def build_login_and_data_payloads(
     return enc_ml, enc_ld
 
 
+def _xor_open_id(open_id: str) -> bytes:
+    b = open_id.encode("utf-8")
+    return bytes(x ^ KEYSTREAM[i % len(KEYSTREAM)] for i, x in enumerate(b))
+
+
 class GarenaClient:
+    """
+    Guest account client — menggunakan logic dari gen.py:
+      - register_guest   (formerly register_account)
+      - get_token        (formerly grant_token)
+      - send_major_register (formerly major_register)
+      - send_newbie      (formerly choose_newbie_choice)
+      - send_choose_region (formerly choose_region)
+    """
     def __init__(self, session: Optional[requests.Session] = None):
         self.session = session or requests.Session()
+        self.session.verify = False
 
-    def register_account(self, password: str, gop_url: str, app_version: str, retries: int = 3) -> Optional[int]:
+    # ── 1. Register Guest (from gen.py register_guest) ──
+    def register_guest(self, password: str, retries: int = 3) -> Optional[str]:
+        """Register a new guest account. Returns uid as str."""
         url = Config.URL_GUEST_REGISTER
-        headers = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": random.choice(USER_AGENTS),
-            "X-GA-SV": Config.GA_SV,
-            "ReleaseVersion": Config.RELEASE_VER,
-        }
-        body = {
-            "password": password,
+        payload = {
             "app_id": Config.APP_ID,
             "client_type": 2,
+            "password": password,
             "source": 2,
         }
-        data_str = json.dumps(body, separators=(",", ":"))
-        sig = hmac.new(Config.API_SECRET_KEY.encode(), data_str.encode(), hashlib.sha256).hexdigest()
-        headers["Authorization"] = f"Signature {sig}"
-
-        for _ in range(retries):
-            try:
-                resp = self.session.post(url, headers=headers, data=data_str, verify=False, timeout=6)
-                if resp.status_code == 200:
-                    rj = resp.json()
-                    uid = rj.get("data", {}).get("uid") or rj.get("uid")
-                    if uid:
-                        return int(uid)
-            except Exception:
-                time.sleep(0.1)
-        return None
-
-    def grant_token(self, uid: int, password: str, gop_url: str, app_version: str, retries: int = 3) -> Optional[Dict[str, Any]]:
-        url = Config.URL_TOKEN_GRANT
+        body = json.dumps(payload, separators=(",", ":"))
+        sig = hmac.new(Config.API_SECRET_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
         headers = {
+            "User-Agent": "GarenaMSDK/4.0.30",
             "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": random.choice(USER_AGENTS),
-            "X-GA-SV": Config.GA_SV,
-            "ReleaseVersion": Config.RELEASE_VER,
-        }
-        body = {
-            "uid": uid,
-            "password": password,
-            "client_id": Config.APP_ID,
-            "client_secret": Config.CLIENT_SECRET,
-            "client_type": 2,
-            "response_type": "token",
+            "Content-Type": "application/json; charset=utf-8",
+            "Connection": "Keep-Alive",
+            "Accept-Encoding": "gzip",
+            "Authorization": f"Signature {sig}",
         }
         for _ in range(retries):
             try:
-                resp = self.session.post(url, headers=headers, json=body, verify=False, timeout=6)
-                if resp.status_code == 200:
-                    rj = resp.json()
-                    data = rj.get("data", {})
-                    if "open_id" in data and "access_token" in data:
-                        return data
+                r = self.session.post(url, data=body, headers=headers, timeout=15, verify=False)
+                if r.status_code != 200:
+                    time.sleep(0.1)
+                    continue
+                d = r.json()
+                if d.get("code") != 0:
+                    time.sleep(0.1)
+                    continue
+                uid = d.get("data", {}).get("uid")
+                if uid:
+                    return str(uid)
             except Exception:
                 time.sleep(0.1)
         return None
 
-    def major_register(self, release_v: str, access_token: str, open_id: str, name: str, game_version: str, login_url: str, lang: str = "en") -> bool:
-        url = f"{login_url.rstrip('/')}/MajorRegister"
-        field14 = bytes(ord(c) ^ KEYSTREAM[i % 32] for i, c in enumerate(open_id))
+    # ── 2. Get Token (from gen.py get_token) ──
+    def get_token(self, uid: str, password: str, retries: int = 3) -> Optional[Dict[str, Any]]:
+        """Get access_token and open_id from uid+password."""
+        url = Config.URL_TOKEN_GRANT
+        payload = {
+            "uid": str(uid),
+            "password": password,
+            "response_type": "token",
+            "client_type": "2",
+            "client_secret": Config.CLIENT_SECRET,
+            "client_id": str(Config.APP_ID),
+        }
+        headers = {
+            "User-Agent": "GarenaMSDK/4.0.30",
+            "Accept": "application/json",
+            "Accept-Encoding": "gzip",
+            "Connection": "Keep-Alive",
+        }
+        for _ in range(retries):
+            try:
+                r = self.session.post(url, data=payload, headers=headers, timeout=30, verify=False)
+                if r.status_code != 200:
+                    time.sleep(0.1)
+                    continue
+                d = r.json()
+                at = d.get("access_token")
+                oi = d.get("open_id")
+                if at and oi:
+                    return {
+                        "access_token": at,
+                        "open_id": oi,
+                        "platform": 4,
+                    }
+            except Exception:
+                time.sleep(0.1)
+        return None
+
+    # ── 3. Major Register (from gen.py send_major_register) ──
+    def send_major_register(self, nickname: str, access_token: str, open_id: str, region: str = "BD", retries: int = 2) -> Optional[int]:
+        """Register the account in the game server. Returns account_id (ingame uid) or None."""
+        lang = Config.REGION_LANG.get(region.upper(), "en")
         fields = {
-            1: name,
+            1: nickname,
             2: access_token,
             3: open_id,
             5: 102000007,
             6: 4,
             7: 1,
             13: 1,
-            14: field14,
+            14: _xor_open_id(open_id),
             15: lang,
             16: 2,
-            20: game_version,
+            20: "1.132.21",
             21: 1,
             22: FIELD_22,
         }
-        proto = create_proto(fields)
-        cipher = AES.new(Config.AES_KEY, AES.MODE_CBC, Config.AES_IV)
-        payload = cipher.encrypt(pad(proto, AES.block_size))
-
-        hdrs = {
+        encrypted = AES.new(Config.AES_KEY, AES.MODE_CBC, Config.AES_IV).encrypt(
+            pad(create_proto(fields), AES.block_size)
+        )
+        headers = {
+            "Host": "loginbp.ppmainecoonghj.com",
+            "User-Agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
             "Accept": "*/*",
             "Accept-Encoding": "deflate, gzip",
-            "Authorization": "Bearer ",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "ReleaseVersion": str(release_v),
-            "User-Agent": f"UnityPlayer/{Config.UNITY_VERSION} (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
-            "X-GA": "v1 1",
             "X-GA-SV": str(int(time.time())),
-            "X-Unity-Version": Config.UNITY_VERSION,
+            "Authorization": "Bearer",
+            "X-GA": "v1 1",
+            "ReleaseVersion": "OB55",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-Unity-Version": "2018.4.12f1",
+            "Content-Length": str(len(encrypted)),
         }
-        for _ in range(2):
+        for _ in range(retries):
             try:
-                resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=8)
-                if resp.status_code == 200:
+                r = self.session.post(Config.URL_MAJOR_REGISTER, data=encrypted, headers=headers, timeout=30, verify=False)
+                if r.status_code != 200:
+                    time.sleep(0.1)
+                    continue
+                proto = decode_protobuf_dict(r.content)
+                aid = proto.get("3", {}).get("data") or proto.get(3, {}).get("data") if isinstance(proto.get("3") or proto.get(3), dict) else None
+                if aid:
+                    return int(aid)
+                # fallback: try raw parse
+                parsed = decode_protobuf_dict(r.content)
+                if "3" in parsed:
+                    v = parsed["3"]
+                    return int(v["data"] if isinstance(v, dict) else v)
+            except Exception:
+                time.sleep(0.1)
+        return None
+
+    # ── 4. Send Newbie Choice (from gen.py send_newbie) ──
+    def send_newbie(self, account_id: int, choice: int = 3, retries: int = 2) -> bool:
+        """Send newbie choice for the account. Returns True on success."""
+        plain = create_proto({1: int(account_id), 2: 1, 3: int(choice)})
+        encrypted = AES.new(Config.AES_KEY, AES.MODE_CBC, Config.AES_IV).encrypt(
+            pad(plain, AES.block_size)
+        )
+        headers = {
+            "Host": "loginbp.ppmainecoonghj.com",
+            "User-Agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
+            "Accept": "*/*",
+            "Accept-Encoding": "deflate, gzip",
+            "X-GA-SV": str(int(time.time())),
+            "Authorization": "Bearer",
+            "X-GA": "v1 1",
+            "ReleaseVersion": "OB55",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-Unity-Version": "2018.4.12f1",
+            "Content-Length": str(len(encrypted)),
+        }
+        for _ in range(retries):
+            try:
+                r = self.session.post(Config.URL_NEWBIE_CHOICE, headers=headers, data=encrypted, timeout=30, verify=False)
+                if r.status_code == 200:
                     return True
+                time.sleep(0.1)
             except Exception:
                 time.sleep(0.1)
         return False
 
+    # ── 5. Send Choose Region (from gen.py send_choose_region) ──
+    def send_choose_region(self, jwt: str, region: str = "BD", retries: int = 2) -> bool:
+        """Choose region for the account. Returns True on success."""
+        region = str(region or "BD").upper()
+        host = "loginbp.ppmainecoonghj.com"
+        url = f"https://{host}/ChooseRegion"
+        body = AES.new(Config.AES_KEY, AES.MODE_CBC, Config.AES_IV).encrypt(
+            pad(create_proto({1: region}), AES.block_size)
+        )
+        headers = {
+            "Host": host,
+            "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; K)",
+            "Accept": "*/*",
+            "Accept-Encoding": "gzip",
+            "Expect": "100-continue",
+            "Authorization": f"Bearer {jwt}",
+            "X-GA": "v1 1",
+            "ReleaseVersion": "OB55",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-Unity-Version": "2018.4.12f1",
+            "Content-Length": str(len(body)),
+            "Connection": "Keep-Alive",
+        }
+        for _ in range(retries):
+            try:
+                r = self.session.post(url, headers=headers, data=body, timeout=30, verify=False)
+                if r.status_code == 200:
+                    return True
+                time.sleep(0.1)
+            except Exception:
+                time.sleep(0.1)
+        return False
+
+    # ── Helper: Major Login (unchanged from original, but kept for compatibility) ──
     def major_login(self, payload: bytes, login_url: str, release_version: str, retries: int = 3) -> Optional[Dict[str, Any]]:
         url = f"{login_url.rstrip('/')}/MajorLogin"
         hdrs = {
@@ -568,52 +806,7 @@ class GarenaClient:
                 time.sleep(0.05)
         return None
 
-    def choose_region(self, region: str, jwt_token: str, login_url: str, release_version: str) -> bool:
-        region_code = region.upper()
-        url = f"{login_url.rstrip('/')}/ChooseRegion"
-        proto = create_proto({1: region_code})
-        cipher = AES.new(Config.AES_KEY, AES.MODE_CBC, Config.AES_IV)
-        payload = cipher.encrypt(pad(proto, AES.block_size))
-        hdrs = {
-            "Accept-Encoding": "gzip",
-            "Authorization": f"Bearer {jwt_token}",
-            "Connection": "Keep-Alive",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "ReleaseVersion": release_version,
-            "User-Agent": f"UnityPlayer/{Config.UNITY_VERSION} (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
-            "X-GA": "v1 1",
-            "X-GA-SV": str(int(time.time())),
-            "X-Unity-Version": Config.UNITY_VERSION,
-        }
-        try:
-            r = self.session.post(url, data=payload, headers=hdrs, verify=False, timeout=6)
-            return r.status_code == 200
-        except Exception:
-            return False
-
-    def choose_newbie_choice(self, access_token: str, jwt_token: str, login_url: str, release_version: str) -> bool:
-        auth_token = jwt_token or access_token
-        proto = create_proto({1: 1, 2: 1, 3: 1})
-        cipher = AES.new(Config.AES_KEY, AES.MODE_CBC, Config.AES_IV)
-        payload = cipher.encrypt(pad(proto, AES.block_size))
-        url = f"{login_url.rstrip('/')}/ChooseNewbieChoice"
-        hdrs = {
-            "User-Agent": f"UnityPlayer/{Config.UNITY_VERSION} (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
-            "Accept": "*/*",
-            "Accept-Encoding": "deflate, gzip",
-            "Authorization": f"Bearer {auth_token}",
-            "X-GA": "v1 1",
-            "X-GA-SV": str(int(time.time())),
-            "ReleaseVersion": str(release_version),
-            "Content-Type": "application/x-www-form-urlencoded",
-            "X-Unity-Version": Config.UNITY_VERSION,
-        }
-        try:
-            r = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=6)
-            return r.status_code == 200
-        except Exception:
-            return False
-
+    # ── Helper: GetLoginData (unchanged from original, but kept for compatibility) ──
     def get_login_data(self, payload: bytes, jwt_token: str, server_url: str, release_version: str) -> Optional[Dict[str, Any]]:
         base = server_url.rstrip("/")
         url = f"{base}/GetLoginData"
@@ -676,7 +869,7 @@ class AccountGenerator:
     def create_one(
         cls,
         region: str = "BD",
-        prefix: str = "YDVxCH",
+        prefix: str = "JXE",
         session: Optional[requests.Session] = None,
         custom_password: Optional[str] = None,
         output_filename: Optional[str] = None,
@@ -707,20 +900,23 @@ class AccountGenerator:
             try:
                 password = custom_password or generate_password()
 
-                # 1. Guest Registration
-                uid = api.register_account(password, gop_url, app_version)
+                # 1. Guest Registration (from gen.py register_guest)
+                uid = api.register_guest(password)
                 if not uid:
                     continue
 
-                # 2. Token Grant
-                tok = api.grant_token(uid, password, gop_url, app_version)
+                # 2. Token Grant (from gen.py get_token)
+                tok = api.get_token(uid, password)
                 if not tok:
                     continue
 
                 open_id = tok["open_id"]
                 access_token = tok["access_token"]
                 platform = tok.get("platform", 4)
-                client_ip = random.choice(REGIONAL_IPS.get(region.upper(), REGIONAL_IPS["BD"]))
+                if region.upper() == "IND":
+                    client_ip = random.choice(INDIA_IPS)
+                else:
+                    client_ip = random.choice(REGIONAL_IPS.get(region.upper(), REGIONAL_IPS["BD"]))
                 device_id = f"Google|{uuid.uuid4()}"
                 dev_tuple = random.choice(DEVICES)
                 dev_prof = {
@@ -732,26 +928,34 @@ class AccountGenerator:
                 _save_device_entry(uid, device_id, client_ip, dev_tuple=dev_tuple)
                 _save_device_entry(open_id, device_id, client_ip, dev_tuple=dev_tuple)
 
-                # 3. Payloads & MajorRegister
-                major_payload, login_payload = build_login_and_data_payloads(
-                    access_token, open_id, platform, game_version, lang, region, client_ip, device_id=device_id, device_profile=dev_prof
-                )
-
+                # 3. Payloads & MajorRegister (from gen.py send_major_register)
                 nick = generate_random_name(prefix)
-                mreg_ok = api.major_register(release_v, access_token, open_id, nick, game_version, login_url, lang)
-                if not mreg_ok:
+                account_id = api.send_major_register(nick, access_token, open_id, region)
+                if not account_id:
+                    # retry MajorRegister once with different device
+                    dev_tuple = random.choice(DEVICES)
+                    dev_prof = {
+                        "model": dev_tuple[0],
+                        "system_software": dev_tuple[1],
+                        "gpu_renderer": dev_tuple[2],
+                        "gpu_version": dev_tuple[3],
+                    }
+                    account_id = api.send_major_register(nick, access_token, open_id, region)
+                if not account_id:
                     continue
 
-                # 4. MajorLogin
+                # 4. Send Newbie Choice (from gen.py send_newbie)
+                api.send_newbie(int(account_id), 3)
+
+                # 5. MajorLogin (to get JWT, server_url, etc.)
                 res_json = None
                 for _login_att in range(3):
-                    mp, lp = build_login_and_data_payloads(
-                        access_token, open_id, platform, game_version, lang, region, client_ip, device_id=device_id, device_profile=dev_prof
+                    mp, _ = build_login_and_data_payloads(
+                        access_token, open_id, platform, game_version, lang, region,
+                        client_ip, device_id=device_id, device_profile=dev_prof
                     )
                     res_json = api.major_login(mp, login_url, release_v)
                     if res_json and (("8" in res_json) or (8 in res_json)):
-                        major_payload = mp
-                        login_payload = lp
                         break
                     time.sleep(0.01)
 
@@ -760,22 +964,21 @@ class AccountGenerator:
 
                 jwt_token = _gd(res_json, 8)
                 server_url_raw = _gd(res_json, 10)
-                account_id = _gd(res_json, 1)
 
                 if not jwt_token:
                     continue
 
-                # Region selection if server_url not yet returned
+                # Region selection if server_url not yet returned (from gen.py send_choose_region)
                 if not server_url_raw:
-                    api.choose_region(region, jwt_token, login_url, release_v)
+                    api.send_choose_region(jwt_token, region)
                     for _login_att2 in range(3):
-                        mp2, lp2 = build_login_and_data_payloads(
-                            access_token, open_id, platform, game_version, lang, region, client_ip, device_id=device_id, device_profile=dev_prof
+                        mp2, _ = build_login_and_data_payloads(
+                            access_token, open_id, platform, game_version, lang, region,
+                            client_ip, device_id=device_id, device_profile=dev_prof
                         )
                         res_json2 = api.major_login(mp2, login_url, release_v)
                         if res_json2 and (("10" in res_json2) or (10 in res_json2)):
                             res_json = res_json2
-                            login_payload = lp2
                             break
                         time.sleep(0.01)
 
@@ -826,6 +1029,11 @@ class AccountGenerator:
                 if active_mode:
                     # In-Game Activation Handshake (GetLoginData)
                     try:
+                        _, login_payload = build_login_and_data_payloads(
+                            access_token, open_id, platform, game_version, lang, region,
+                            client_ip, device_id=device_id, device_profile=dev_prof,
+                            jwt_token=jwt_token,
+                        )
                         ld_data = api.get_login_data(login_payload, jwt_token, server_url_raw, release_v)
                         if ld_data:
                             def _gf(f, d=None):
@@ -846,9 +1054,9 @@ class AccountGenerator:
                         level = 2
                         exp = 48
 
-                    # Newbie Choice Handshake
+                    # Newbie Choice Handshake (from gen.py send_newbie)
                     try:
-                        api.choose_newbie_choice(access_token, jwt_token, login_url, release_v)
+                        api.send_newbie(int(account_id), 3)
                     except Exception:
                         pass
 
@@ -915,12 +1123,12 @@ class AccountGenerator:
         cls,
         count: int = 4,
         region: str = "BD",
-        prefix: str = "YDVxCH",
+        prefix: str = "JXE",
         active_mode: bool = True,
         callback=None,
     ) -> List[Dict[str, Any]]:
         """
-        Generate multiple accounts concurrently (Default: 4 accounts, YDVxCH prefix, Active mode).
+        Generate multiple accounts concurrently (Default: 4 accounts, JXE prefix, Active mode).
         """
         results: List[Dict[str, Any]] = []
         cb_lock = threading.Lock()
@@ -931,7 +1139,7 @@ class AccountGenerator:
                     callback(msg)
 
         mode_label = "Active" if active_mode else "Non-Active"
-        _emit(f"Initializing YDVxCH {mode_label} Guest Generation ({count} accounts, Region: {region})...")
+        _emit(f"Initializing JXE {mode_label} Guest Generation ({count} accounts, Region: {region})...")
 
         def _worker(idx: int) -> Optional[Dict[str, Any]]:
             _emit(f"[Account {idx}/{count}] Generating guest credentials ({prefix}_)...")
@@ -957,17 +1165,17 @@ class AccountGenerator:
                 except Exception:
                     pass
 
-        _emit(f"Generated {len(results)}/{count} YDVxCH accounts successfully.")
+        _emit(f"Generated {len(results)}/{count} JXE accounts successfully.")
         return results
 
 
 if __name__ == "__main__":
     print("=" * 60)
-    print("  YDVxCH BR RANK GLORY — GUEST ACCOUNT GENERATOR")
+    print("  JXE BR RANK GLORY — GUEST ACCOUNT GENERATOR")
     print("=" * 60)
     def _print_cb(msg):
         print(f"[*] {msg}")
-    res = AccountGenerator.generate_batch(count=4, region="BD", prefix="YDVxCH", callback=_print_cb)
+    res = AccountGenerator.generate_batch(count=4, region="BD", prefix="JXE", callback=_print_cb)
     print(f"\nCompleted! Generated {len(res)} accounts.")
     for r in res:
         print(f"UID: {r['uid']} | Password: {r['password']} | Name: {r['name']}")
