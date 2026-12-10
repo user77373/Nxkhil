@@ -120,6 +120,7 @@ os.makedirs(ASSETS_DIR, exist_ok=True)
 
 TOKEN_CACHE_TTL = 21600
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "CGU")
+ADMIN_USERNAME = (os.environ.get("ADMIN_USER", "admin").strip().lower() or "admin")
 
 # Battle Royale Configuration (Strictly BR Mode)
 BR_MODE_ID = 1
@@ -472,7 +473,7 @@ async def _get_total_match_count() -> int:
 def load_users() -> dict:
     if not os.path.exists(USERS_FILE):
         default_users = {
-            "admin": {
+            ADMIN_USERNAME: {
                 "password": hashlib.sha256(ADMIN_PASSWORD.encode()).hexdigest(),
                 "is_admin": True,
                 "credits": 999999,
@@ -485,15 +486,16 @@ def load_users() -> dict:
     try:
         with open(USERS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            # Ensure admin account is synced with ADMIN_PASSWORD ("CGU")
+            # Ensure the admin account matches ADMIN_USER / ADMIN_PASSWORD
             admin_pwd_hash = hashlib.sha256(ADMIN_PASSWORD.encode()).hexdigest()
-            if "admin" not in data or data.get("admin", {}).get("password") != admin_pwd_hash:
-                data["admin"] = {
+            old_admin = data.get(ADMIN_USERNAME) or {}
+            if not old_admin or old_admin.get("password") != admin_pwd_hash or not old_admin.get("is_admin"):
+                data[ADMIN_USERNAME] = {
                     "password": admin_pwd_hash,
                     "is_admin": True,
                     "credits": 999999,
-                    "guilds": data.get("admin", {}).get("guilds", []),
-                    "created": data.get("admin", {}).get("created", time.time()),
+                    "guilds": old_admin.get("guilds", []),
+                    "created": old_admin.get("created", time.time()),
                 }
                 save_users(data)
             return data
