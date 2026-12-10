@@ -314,6 +314,18 @@ button:disabled{opacity:.5;cursor:not-allowed}
 }
 @media(max-width:400px){.gc-bots-row{grid-template-columns:1fr}.tb-pill{padding:6px 9px;font-size:11px}.nav-btn{font-size:10px}}
 @media(max-width:768px){.topbar,.nav{backdrop-filter:none;background:rgba(26,22,40,.97)}}
+.add-fund-btn{background:linear-gradient(135deg,#ff9a3c,#ff6b35);border-color:transparent;color:#1a1628;font-weight:800;cursor:pointer;white-space:nowrap}
+.add-fund-btn i{color:#1a1628}
+.fund-plan{font-size:20px;font-weight:800;color:#ffd694;margin:4px 0 2px}
+.fund-note{font-size:12px;line-height:1.5;color:#b9b3c9}
+.fund-pay{text-decoration:none;margin-bottom:2px}
+.fund-pay.insufficient{opacity:.6;pointer-events:none}
+.fund-list-title{font-size:11px;letter-spacing:.7px;text-transform:uppercase;color:#8f89a3;margin:16px 0 8px;font-weight:700}
+.fund-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid rgba(255,255,255,.08);border-radius:12px;margin-bottom:7px;background:rgba(255,255,255,.03)}
+.fund-row-t{font-size:13px;font-weight:700;color:#f4f0ff}
+.fund-row-s{font-size:11px;color:#a29bb5;margin-top:2px}
+.fund-row-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;padding:3px 8px;border-radius:999px;border:1px solid;white-space:nowrap}
+.fund-empty{font-size:12px;color:#8f89a3;padding:6px 2px}
 
 </style>
 </head>
@@ -328,6 +340,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     </div>
     <div class="tb-right">
         <div class="tb-pill"><i class="fa-solid fa-coins"></i><span id="credits-value">0</span> credits</div>
+        <button class="tb-pill add-fund-btn" type="button" onclick="openFundModal()"><i class="fa-solid fa-wallet"></i> Add Fund</button>
         <button class="tb-avatar" id="tb-avatar" onclick="toggleAvatarMenu()">U</button>
     </div>
 </div>
@@ -342,12 +355,12 @@ button:disabled{opacity:.5;cursor:not-allowed}
 
     <!-- HOME -->
     <div class="tab-page active" id="page-home">
-        <div class="buy-banner" onclick="openBuyCredits()">
+        <div class="buy-banner" onclick="openFundModal()">
             <div class="bb-left">
-                <div class="bb-ic"><i class="fa-solid fa-cart-shopping"></i></div>
+                <div class="bb-ic"><i class="fa-solid fa-wallet"></i></div>
                 <div>
-                    <div class="bb-title">Buy Credits</div>
-                    <div class="bb-sub"><span><b>Basic</b> $1.00</span><span><b>Premium</b> $20.00</span></div>
+                    <div class="bb-title">Add Fund</div>
+                    <div class="bb-sub" id="bb-sub"><span><b>Loading…</b></span></div>
                 </div>
             </div>
             <i class="fa-solid fa-chevron-right bb-arrow"></i>
@@ -486,6 +499,28 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <button class="nav-btn" data-tab="history" onclick="switchTab('history',this)"><i class="fa-solid fa-clock-rotate-left"></i>History</button>
     <button class="nav-btn" data-tab="account" onclick="switchTab('account',this)"><i class="fa-solid fa-user-gear"></i>Account</button>
 </nav>
+
+<!-- Add Fund Modal -->
+<div class="modal-bg" id="fund-modal">
+    <div class="modal">
+        <div class="modal-head"><h3><i class="fa-solid fa-wallet"></i>Add Fund</h3>
+            <button class="modal-close" onclick="closeFundModal()"><i class="fa-solid fa-xmark"></i></button></div>
+        <div class="fund-plan" id="fund-plan">Loading…</div>
+        <div class="fund-note" id="fund-note"></div>
+        <div class="field" style="margin:12px 0"><label>UPI ID (FamPay / any UPI app)</label>
+            <div style="display:flex;gap:8px">
+                <input id="fund-upi" type="text" readonly placeholder="Not set by admin">
+                <button class="sq-mini-btn" type="button" onclick="copyUpi()"><i class="fa-solid fa-copy"></i></button>
+            </div></div>
+        <a class="launch-btn fund-pay" id="fund-pay-link" href="#" target="_blank"><i class="fa-solid fa-indian-rupee-sign"></i><span id="fund-pay-text">Open UPI app</span></a>
+        <div class="field" style="margin:12px 0"><label>UTR / Transaction ID</label>
+            <input id="fund-utr" type="text" placeholder="Type the UTR after payment" autocomplete="off"></div>
+        <button class="launch-btn" type="button" onclick="submitFundRequest()"><i class="fa-solid fa-paper-plane"></i> Send for approval</button>
+        <div id="fund-msg" class="msg"></div>
+        <div class="fund-list-title">My requests</div>
+        <div id="fund-history"></div>
+    </div>
+</div>
 
 <!-- Squad Info Modal -->
 <div class="modal-bg" id="squad-modal">
@@ -1808,6 +1843,82 @@ function openBuyCredits(){
     window.open("https://t.me/Itz_Jahid_X", "_blank");
 }
 
+// Add Fund (UPI)
+let _fundSettings = null;
+
+async function loadFundInfo(){
+    try{
+        const r = await fetch("/api/fund/info");
+        const d = await r.json();
+        if(!d.ok) return;
+        _fundSettings = d.settings || {};
+        renderFundInfo(d);
+    }catch(e){}
+}
+
+function renderFundInfo(d){
+    const st = d.settings || {};
+    const plan = `${st.credits} credits = \u20b9${st.price}`;
+    const planEl = document.getElementById("fund-plan");
+    if(planEl) planEl.innerText = plan;
+    const sub = document.getElementById("bb-sub");
+    if(sub) sub.innerHTML = `<span><b>${st.credits} credits</b> \u20b9${st.price}</span><span>UPI / FamPay</span>`;
+    const note = document.getElementById("fund-note");
+    if(note) note.innerText = st.note || "";
+    const upi = document.getElementById("fund-upi");
+    if(upi) upi.value = st.upi_id || "";
+    const pay = document.getElementById("fund-pay-link");
+    const payTxt = document.getElementById("fund-pay-text");
+    if(pay){
+        if(st.upi_id){
+            pay.href = `upi://pay?pa=${encodeURIComponent(st.upi_id)}&pn=${encodeURIComponent(st.payee||"NXKHIL GLORY")}&am=${encodeURIComponent(st.price||0)}&cu=INR&tn=${encodeURIComponent("NXKHIL " + (st.credits||4) + " credits")}`;
+            pay.classList.remove("insufficient");
+            payTxt.innerText = `Pay \u20b9${st.price} now`;
+        } else {
+            pay.removeAttribute("href");
+            pay.classList.add("insufficient");
+            payTxt.innerText = "Payment not set up by admin";
+        }
+    }
+    const box = document.getElementById("fund-history");
+    if(box){
+        const rs = d.requests || [];
+        box.innerHTML = rs.length ? rs.map(x => {
+            const col = x.status === "approved" ? "#7ee29b" : x.status === "rejected" ? "#ef9a9a" : "#ecd084";
+            const dt = x.created ? new Date(x.created*1000).toLocaleString() : "";
+            return `<div class="fund-row"><div><div class="fund-row-t">${x.credits} credits \u00b7 \u20b9${x.amount}</div><div class="fund-row-s">UTR ${esc(x.utr)} \u00b7 ${esc(dt)}</div></div><div class="fund-row-badge" style="color:${col};border-color:${col}">${esc(x.status)}</div></div>`;
+        }).join("") : `<div class="fund-empty">No requests yet</div>`;
+    }
+}
+
+function openFundModal(){
+    document.getElementById("fund-modal").classList.add("active");
+    document.getElementById("fund-msg").innerText = "";
+    loadFundInfo();
+}
+function closeFundModal(){ document.getElementById("fund-modal").classList.remove("active"); }
+function copyUpi(){
+    const v = document.getElementById("fund-upi").value;
+    if(!v){ toast("UPI ID not set", "error"); return; }
+    navigator.clipboard?.writeText(v).then(()=>toast("UPI ID copied", "success")).catch(()=>{});
+}
+async function submitFundRequest(){
+    const utr = (document.getElementById("fund-utr").value || "").trim();
+    const msg = document.getElementById("fund-msg");
+    msg.className = "msg";
+    if(utr.length < 6){ msg.className = "msg err"; msg.innerText = "Enter correct UTR / transaction ID"; return; }
+    try{
+        const r = await fetch("/api/fund/request", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({utr})});
+        const d = await r.json();
+        if(d.ok){
+            msg.className = "msg ok";
+            msg.innerText = "✅ Sent. Admin will add credits after checking.";
+            document.getElementById("fund-utr").value = "";
+            loadFundInfo();
+        } else { msg.className = "msg err"; msg.innerText = "❌ " + (d.error || "Failed"); }
+    }catch(e){ toast("Network error", "error"); }
+}
+
 // Notice system
 function contactTelegram(){
     window.open("https://t.me/Itz_Jahid_X", "_blank");
@@ -1873,7 +1984,7 @@ document.addEventListener("visibilitychange", ()=>{
     if(document.visibilityState === "visible") loadBots();
 });
 
-loadMe().then(()=>{ loadBots(); checkNotices(); });
+loadMe().then(()=>{ loadBots(); checkNotices(); loadFundInfo(); });
 </script>
 </body>
 </html>

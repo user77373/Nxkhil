@@ -316,7 +316,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
 
     <div class="admin-intro"><div><div class="intro-kicker">JXE GLORY · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, notices, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
 
-    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
+    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#fund"><i class="fa-solid fa-wallet"></i>Add Fund</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
 
     <!-- Master Quick Controls -->
     <div class="adm-bulk-bar">
@@ -427,6 +427,26 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
         <div class="scroll" id="logs-box" style="max-height:260px"><div class="empty"><i class="fa-solid fa-terminal"></i>Loading logs...</div></div>
     </div>
 
+    <div class="card section-card" id="fund">
+        <div class="card-head" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div style="display:flex;align-items:center;gap:10px"><div class="card-ic"><i class="fa-solid fa-wallet"></i></div><div class="card-title">Add Fund &amp; Price</div></div>
+            <button class="adm-chip-btn gold" type="button" onclick="saveFundSettings()"><i class="fa-solid fa-floppy-disk"></i> Save plan</button>
+        </div>
+        <div class="card-body">
+            <div class="eng-grid" style="grid-template-columns:110px 110px 1fr;align-items:end">
+                <div class="field" style="margin:0"><label>Credits</label><input id="fs-credits" type="number" min="1" value="4"></div>
+                <div class="field" style="margin:0"><label>Price (\u20b9)</label><input id="fs-price" type="number" min="1" value="50"></div>
+                <div class="field" style="margin:0"><label>UPI ID (FamPay)</label><input id="fs-upi" type="text" placeholder="yourname@fam"></div>
+            </div>
+            <div class="eng-grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
+                <div class="field" style="margin:0"><label>Payee name</label><input id="fs-payee" type="text" value="NXKHIL GLORY"></div>
+                <div class="field" style="margin:0"><label>Note for users</label><input id="fs-note" type="text" placeholder="Pay then send UTR"></div>
+            </div>
+            <div class="msg" id="fs-msg"></div>
+        </div>
+        <div class="scroll" id="fund-box"><div class="empty"><i class="fa-solid fa-wallet"></i>Loading...</div></div>
+    </div>
+
     <div class="card section-card" id="users">
         <div class="card-head" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
             <div style="display:flex;align-items:center;gap:10px"><div class="card-ic"><i class="fa-solid fa-users"></i></div><div class="card-title">All Users</div></div>
@@ -512,7 +532,7 @@ function showAdminContent(){
 }
 
 async function refreshAll(){
-    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadUsers(); loadNotices(); loadHistory();
+    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadFundSettings(); loadUsers(); loadNotices(); loadHistory();
 }
 
 async function checkSession(){
@@ -782,6 +802,61 @@ async function clearUsedCoupons(){
         toast("Cleared " + (d.removed||0) + " used coupons", "success");
         loadCoupons(); loadStats();
     }catch(e){ toast("Failed", "error"); }
+}
+
+async function loadFundSettings(){
+    try{
+        const r = await fetch("/api/admin/funds");
+        const d = await r.json();
+        if(!d.ok) return;
+        const st = d.settings || {};
+        document.getElementById("fs-credits").value = st.credits || 4;
+        document.getElementById("fs-price").value = st.price || 50;
+        document.getElementById("fs-upi").value = st.upi_id || "";
+        document.getElementById("fs-payee").value = st.payee || "NXKHIL GLORY";
+        document.getElementById("fs-note").value = st.note || "";
+        const box = document.getElementById("fund-box");
+        const reqs = d.requests || [];
+        if(!reqs.length){ box.innerHTML = '<div class="empty"><i class="fa-solid fa-wallet"></i>No fund requests yet</div>'; return; }
+        box.innerHTML = reqs.map(x => {
+            const col = x.status === "approved" ? "rgba(126,226,155,.55)" : x.status === "rejected" ? "rgba(239,154,154,.5)" : "rgba(236,208,132,.5)";
+            const dt = x.created ? new Date(x.created*1000).toLocaleString() : "";
+            const acts = x.status === "pending"
+                ? `<div style="display:flex;gap:6px;margin-top:8px"><button class="adm-sm gold" type="button" onclick="fundAction('${esc(x.id)}','approve')">Approve</button><button class="adm-sm" type="button" onclick="fundAction('${esc(x.id)}','reject')">Reject</button></div>`
+                : "";
+            return `<div style="padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.06);border-left:2px solid ${col}">
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(x.username)}</b><span style="font-family:JetBrains Mono,monospace;font-size:11px;color:${x.status==='approved'?'#9fdfae':x.status==='rejected'?'#e7aaa0':'#ecd084'}">${esc(x.status)}</span></div>
+                <div style="font-size:11.5px;color:#a9a79b;margin-top:3px">${x.credits} credits \u00b7 \u20b9${x.amount} \u00b7 UTR ${esc(x.utr)}<br>${esc(dt)}</div>${acts}</div>`;
+        }).join("");
+    }catch(e){}
+}
+
+async function saveFundSettings(){
+    const body = {
+        credits: parseInt(document.getElementById("fs-credits").value,10) || 4,
+        price: parseInt(document.getElementById("fs-price").value,10) || 50,
+        upi_id: document.getElementById("fs-upi").value.trim(),
+        payee: document.getElementById("fs-payee").value.trim() || "NXKHIL GLORY",
+        note: document.getElementById("fs-note").value.trim()
+    };
+    const msg = document.getElementById("fs-msg");
+    msg.className = "msg";
+    try{
+        const r = await fetch("/api/admin/fund/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+        const d = await r.json();
+        if(d.ok){ msg.className = "msg ok"; msg.innerText = `\u2705 Saved: ${d.settings.credits} credits = \u20b9${d.settings.price}`; toast("Plan saved", "success"); loadFundSettings(); }
+        else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
+    }catch(e){ toast("Network error", "error"); }
+}
+
+async function fundAction(id, action){
+    if(action === "reject" && !(await adminConfirm("Reject Request", "Reject this fund request?"))) return;
+    try{
+        const r = await fetch("/api/admin/fund/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({id, action})});
+        const d = await r.json();
+        if(d.ok){ toast(action === "approve" ? `Approved +${d.credits || 0} credits` : "Rejected", "success"); loadFundSettings(); loadUsers(); loadStats(); }
+        else toast(d.error || "Failed", "error");
+    }catch(e){ toast("Network error", "error"); }
 }
 
 async function loadCoupons(){

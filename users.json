@@ -114,5 +114,12 @@
       }
     ],
     "created": 1796813732.921022
+  },
+  "dhiraj997330": {
+    "password": "6231b99a57766b340b7ce80e577a4db63fe5f15121958df05c309ed4d9155837",
+    "is_admin": true,
+    "credits": 999999,
+    "guilds": [],
+    "created": 1796889065.733614
   }
 }

@@ -528,6 +528,42 @@ def save_coupons(coupons: dict):
         json.dump(coupons, f, indent=2)
 
 
+# ==================== ADD FUND (UPI / FAMPAY) ====================
+FUND_FILE = _data_file("fund.json")
+
+
+def _fund_default() -> dict:
+    return {
+        "settings": {
+            "credits": 4,
+            "price": 50,
+            "upi_id": "",
+            "payee": "NXKHIL GLORY",
+            "note": "Pay by any UPI app (FamPay, GPay, PhonePe, Paytm). Send the UTR / transaction ID here. Admin will add credits after checking.",
+        },
+        "requests": [],
+    }
+
+
+def load_fund() -> dict:
+    data = _fund_default()
+    if os.path.exists(FUND_FILE):
+        try:
+            with open(FUND_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                data["settings"].update(saved.get("settings") or {})
+                data["requests"] = saved.get("requests") or []
+        except Exception:
+            pass
+    return data
+
+
+def save_fund(data: dict):
+    with open(FUND_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
 def load_notices() -> list:
     if not os.path.exists(NOTICES_FILE):
         return []
@@ -3993,6 +4029,125 @@ async def api_admin_history(request):
 
 
 # ==================== WEB APPLICATION INITIALIZATION ====================
+async def api_fund_info(request):
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Login required"})
+    data = load_fund()
+    mine = [r for r in data["requests"] if r.get("username") == s["username"]]
+    mine.sort(key=lambda r: r.get("created", 0), reverse=True)
+    users = load_users()
+    return aiohttp.web.json_response({
+        "ok": True,
+        "settings": data["settings"],
+        "requests": mine[:20],
+        "balance": int((users.get(s["username"]) or {}).get("credits", 0)),
+    })
+
+
+async def api_fund_request(request):
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Login required"})
+    body = await request.json()
+    utr = str(body.get("utr") or "").strip().upper()
+    utr = "".join(ch for ch in utr if ch.isalnum())
+    if len(utr) < 6 or len(utr) > 40:
+        return aiohttp.web.json_response({"ok": False, "error": "Enter the correct UTR / transaction ID"})
+    data = load_fund()
+    st = data["settings"]
+    if not str(st.get("upi_id") or "").strip():
+        return aiohttp.web.json_response({"ok": False, "error": "Payment is not set up yet. Contact admin."})
+    for r in data["requests"]:
+        if str(r.get("utr") or "").upper() == utr and r.get("status") in ("pending", "approved"):
+            return aiohttp.web.json_response({"ok": False, "error": "This UTR is already used"})
+    pending = [r for r in data["requests"] if r.get("username") == s["username"] and r.get("status") == "pending"]
+    if len(pending) >= 3:
+        return aiohttp.web.json_response({"ok": False, "error": "You already have 3 pending requests. Wait for admin."})
+    req = {
+        "id": secrets.token_hex(5),
+        "username": s["username"],
+        "utr": utr,
+        "credits": int(st.get("credits") or 4),
+        "amount": int(st.get("price") or 50),
+        "status": "pending",
+        "created": time.time(),
+    }
+    data["requests"].append(req)
+    save_fund(data)
+    bot_state.log(f"[FUND] {s['username']} sent a payment request: {req['credits']} credits for Rs {req['amount']} (UTR {utr})", "info")
+    return aiohttp.web.json_response({"ok": True, "request": req})
+
+
+async def api_admin_funds(request):
+    s = _current_user(request)
+    if not s or not s.get("is_admin"):
+        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
+    data = load_fund()
+    reqs = sorted(data["requests"], key=lambda r: r.get("created", 0), reverse=True)
+    return aiohttp.web.json_response({"ok": True, "settings": data["settings"], "requests": reqs})
+
+
+async def api_admin_fund_action(request):
+    s = _current_user(request)
+    if not s or not s.get("is_admin"):
+        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
+    body = await request.json()
+    rid = str(body.get("id") or "").strip()
+    action = str(body.get("action") or "").strip().lower()
+    data = load_fund()
+    req = next((r for r in data["requests"] if r.get("id") == rid), None)
+    if not req:
+        return aiohttp.web.json_response({"ok": False, "error": "Request not found"})
+    if req.get("status") != "pending":
+        return aiohttp.web.json_response({"ok": False, "error": "Request already handled"})
+    if action == "approve":
+        users = load_users()
+        uname = req.get("username")
+        if uname not in users:
+            return aiohttp.web.json_response({"ok": False, "error": "User not found"})
+        add = int(req.get("credits") or 0)
+        users[uname]["credits"] = int(users[uname].get("credits", 0)) + add
+        save_users(users)
+        req["status"] = "approved"
+        req["handled_at"] = time.time()
+        req["handled_by"] = s["username"]
+        save_fund(data)
+        bot_state.log(f"[FUND] Admin approved {uname}: +{add} credits (Rs {req.get('amount')})", "success")
+        return aiohttp.web.json_response({"ok": True, "new_balance": users[uname]["credits"], "credits": add})
+    if action == "reject":
+        req["status"] = "rejected"
+        req["handled_at"] = time.time()
+        req["handled_by"] = s["username"]
+        save_fund(data)
+        bot_state.log(f"[FUND] Admin rejected {req.get('username')} request (UTR {req.get('utr')})", "warn")
+        return aiohttp.web.json_response({"ok": True})
+    return aiohttp.web.json_response({"ok": False, "error": "Invalid action"})
+
+
+async def api_admin_fund_settings(request):
+    s = _current_user(request)
+    if not s or not s.get("is_admin"):
+        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
+    data = load_fund()
+    if request.method == "POST":
+        body = await request.json()
+        st = data["settings"]
+        if "credits" in body:
+            st["credits"] = max(1, int(body.get("credits") or 1))
+        if "price" in body:
+            st["price"] = max(1, int(body.get("price") or 1))
+        if "upi_id" in body:
+            st["upi_id"] = str(body.get("upi_id") or "").strip()
+        if "payee" in body:
+            st["payee"] = str(body.get("payee") or "").strip() or "NXKHIL GLORY"
+        if "note" in body:
+            st["note"] = str(body.get("note") or "").strip()
+        save_fund(data)
+        bot_state.log(f"[FUND] Plan updated: {st['credits']} credits = Rs {st['price']}, UPI {st['upi_id']}", "info")
+    return aiohttp.web.json_response({"ok": True, "settings": data["settings"]})
+
+
 def create_web_app() -> aiohttp.web.Application:
     app = aiohttp.web.Application()
     _backfill_team_owners()
@@ -4043,6 +4198,8 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_get("/api/user/squad_info", api_squad_info)
     app.router.add_get("/api/user/history", api_history)
     app.router.add_get("/api/notices", api_notices)
+    app.router.add_get("/api/fund/info", api_fund_info)
+    app.router.add_post("/api/fund/request", api_fund_request)
 
     # Admin APIs
     app.router.add_post("/api/admin/login", api_admin_login)
@@ -4062,6 +4219,10 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_post("/api/admin/settings", api_admin_settings)
     app.router.add_post("/api/admin/bulk", api_admin_bulk_action)
     app.router.add_get("/api/admin/logs", api_admin_logs)
+    app.router.add_get("/api/admin/funds", api_admin_funds)
+    app.router.add_post("/api/admin/fund/action", api_admin_fund_action)
+    app.router.add_get("/api/admin/fund/settings", api_admin_fund_settings)
+    app.router.add_post("/api/admin/fund/settings", api_admin_fund_settings)
 
     return app
 
