@@ -537,6 +537,8 @@ def _fund_default() -> dict:
         "settings": {
             "credits": 4,
             "price": 50,
+            "credit_rate": 12.5,
+            "min_amount": 1,
             "upi_id": "",
             "payee": "NXKHIL GLORY",
             "note": "Pay by any UPI app (FamPay, GPay, PhonePe, Paytm). Send the UTR / transaction ID here. Admin will add credits after checking.",
@@ -596,6 +598,38 @@ def _fg_config() -> Tuple[str, str]:
     key = _fg_clean_key(str(st.get("famgateway_api") or "").strip() or os.environ.get("FAMGATEWAY_API_KEY", ""))
     base = str(st.get("famgateway_url") or os.environ.get("FAMGATEWAY_URL", "https://famgateway.in") or "https://famgateway.in").strip().rstrip("/")
     return key, base
+
+
+def _fund_rate(st: dict) -> float:
+    """Rupees for 1 credit. Falls back to price / credits of the old plan."""
+    try:
+        rate = float(st.get("credit_rate") or 0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    if rate <= 0:
+        try:
+            rate = float(st.get("price") or 50) / max(1.0, float(st.get("credits") or 4))
+        except (TypeError, ValueError):
+            rate = 12.5
+    return round(rate, 2) if rate > 0 else 12.5
+
+
+def _fund_min_amount(st: dict) -> int:
+    try:
+        return max(1, int(float(st.get("min_amount") or 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _fund_credits_for(amount, st: dict) -> float:
+    """Credits for any rupee amount, from the admin rate."""
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        return 0.0
+    if amount <= 0:
+        return 0.0
+    return max(0.01, round(amount / _fund_rate(st), 2))
 
 
 def _fg_normalize_status(data: Any) -> str:
@@ -755,13 +789,14 @@ async def _fg_check_order(order_id: str) -> dict:
     return {"status": "pending", "message": data.get("message", "Payment is not confirmed yet."), "raw": data}
 
 
-def _fund_grant_credits(username: str, credits: int) -> Optional[int]:
+def _fund_grant_credits(username: str, credits) -> Optional[float]:
     users = load_users()
     if username not in users:
         return None
-    users[username]["credits"] = int(users[username].get("credits", 0)) + int(credits)
+    balance = round(float(users[username].get("credits", 0) or 0) + float(credits or 0), 2)
+    users[username]["credits"] = balance
     save_users(users)
-    return int(users[username]["credits"])
+    return balance
 
 
 def load_notices() -> list:
@@ -4000,11 +4035,14 @@ async def api_admin_add_credits(request):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
     username = str(body.get("username", "")).strip().lower()
-    amount = int(body.get("amount", 0))
+    try:
+        amount = float(body.get("amount", 0) or 0)
+    except (TypeError, ValueError):
+        amount = 0
     users = load_users()
     if username not in users:
         return aiohttp.web.json_response({"ok": False, "error": "User not found"})
-    users[username]["credits"] = users[username].get("credits", 0) + amount
+    users[username]["credits"] = round(float(users[username].get("credits", 0) or 0) + amount, 2)
     save_users(users)
     return aiohttp.web.json_response({"ok": True, "new_balance": users[username]["credits"]})
 
@@ -4060,7 +4098,7 @@ async def api_admin_stats(request):
     return aiohttp.web.json_response({
         "ok": True,
         "total_users": len(users),
-        "total_credits": sum(int(u.get("credits", 0)) for u in users.values()),
+        "total_credits": round(sum(float(u.get("credits", 0) or 0) for u in users.values()), 2),
         "total_spent": total_spent,
         "total_coupons": len(coupons),
         "total_coupon_credits": sum(int(c.get("credits", 0)) for c in coupons.values()),
@@ -4250,6 +4288,8 @@ async def api_fund_info(request):
             "enabled": bool(st.get("famgateway_enabled", True)),
             "ready": bool(fg_key),
         },
+        "credit_rate": _fund_rate(st),
+        "min_amount": _fund_min_amount(st),
         "balance": int((users.get(s["username"]) or {}).get("credits", 0)),
     })
 
@@ -4265,6 +4305,17 @@ async def api_fund_request(request):
         return aiohttp.web.json_response({"ok": False, "error": "Enter the correct UTR / transaction ID"})
     data = load_fund()
     st = data["settings"]
+    raw_amount = body.get("amount")
+    if raw_amount is None or str(raw_amount).strip() == "":
+        amount = int(st.get("price") or 50)
+    else:
+        try:
+            amount = int(float(raw_amount))
+        except (TypeError, ValueError):
+            amount = 0
+    min_amt = _fund_min_amount(st)
+    if amount < min_amt:
+        return aiohttp.web.json_response({"ok": False, "error": f"Minimum deposit is Rs {min_amt}"})
     if not str(st.get("upi_id") or "").strip():
         return aiohttp.web.json_response({"ok": False, "error": "Payment is not set up yet. Contact admin."})
     for r in data["requests"]:
@@ -4277,8 +4328,8 @@ async def api_fund_request(request):
         "id": secrets.token_hex(5),
         "username": s["username"],
         "utr": utr,
-        "credits": int(st.get("credits") or 4),
-        "amount": int(st.get("price") or 50),
+        "credits": _fund_credits_for(amount, st),
+        "amount": amount,
         "status": "pending",
         "created": time.time(),
     }
@@ -4347,6 +4398,15 @@ async def api_admin_fund_settings(request):
             st["credits"] = max(1, int(body.get("credits") or 1))
         if "price" in body:
             st["price"] = max(1, int(body.get("price") or 1))
+        if "credit_rate" in body:
+            try:
+                rate = float(body.get("credit_rate") or 0)
+            except (TypeError, ValueError):
+                rate = 0.0
+            if rate > 0:
+                st["credit_rate"] = round(rate, 2)
+        if "min_amount" in body:
+            st["min_amount"] = max(1, int(float(body.get("min_amount") or 1)))
         if "upi_id" in body:
             st["upi_id"] = str(body.get("upi_id") or "").strip()
         if "payee" in body:
@@ -4359,8 +4419,10 @@ async def api_admin_fund_settings(request):
             st["famgateway_api"] = _fg_clean_key(str(body.get("famgateway_api") or ""))
         if "famgateway_url" in body:
             st["famgateway_url"] = str(body.get("famgateway_url") or "https://famgateway.in").strip().rstrip("/") or "https://famgateway.in"
+        if "credit_rate" not in body:
+            st["credit_rate"] = round(float(st["price"]) / max(1.0, float(st["credits"])), 2)
         save_fund(data)
-        bot_state.log(f"[FUND] Plan updated: {st['credits']} credits = Rs {st['price']}, UPI {st['upi_id']}", "info")
+        bot_state.log(f"[FUND] Plan updated: 1 credit = Rs {_fund_rate(st)}, min Rs {_fund_min_amount(st)}, UPI {st['upi_id']}", "info")
     return aiohttp.web.json_response({"ok": True, "settings": data["settings"],
                                       "famgateway_ready": bool(_fg_config()[0])})
 
@@ -4377,11 +4439,26 @@ async def api_fund_fg_create(request):
     api_key, _fg_base = _fg_config()
     if not api_key:
         return aiohttp.web.json_response({"ok": False, "error": "Automatic payment is not set up yet. Contact admin."})
+    body = {}
     try:
+        if request.can_read_body:
+            body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    raw_amount = body.get("amount")
+    if raw_amount is None or str(raw_amount).strip() == "":
         amount = int(st.get("price") or 50)
-        credits = int(st.get("credits") or 4)
-    except (TypeError, ValueError):
-        return aiohttp.web.json_response({"ok": False, "error": "Plan is not valid. Contact admin."})
+    else:
+        try:
+            amount = int(float(raw_amount))
+        except (TypeError, ValueError):
+            amount = 0
+    min_amt = _fund_min_amount(st)
+    if amount < min_amt:
+        return aiohttp.web.json_response({"ok": False, "error": f"Minimum deposit is Rs {min_amt}"})
+    credits = _fund_credits_for(amount, st)
     users = load_users()
     user = users.get(s["username"]) or {}
     res = await _fg_create_order(amount, str(s["username"]), str(user.get("phone") or ""),
@@ -4433,7 +4510,7 @@ async def api_fund_fg_status(request):
     if order.get("status") == "paid":
         users = load_users()
         return aiohttp.web.json_response({"ok": True, "status": "paid", "credits": order.get("credits"),
-                                          "balance": int((users.get(s["username"]) or {}).get("credits", 0))})
+                                          "balance": round(float((users.get(s["username"]) or {}).get("credits", 0) or 0), 2)})
     if order.get("status") in ("expired", "failed"):
         return aiohttp.web.json_response({"ok": True, "status": order.get("status")})
     if time.time() - float(order.get("created") or 0) > 1800:
@@ -4455,10 +4532,10 @@ async def api_fund_fg_status(request):
             if cur.get("status") == "paid":
                 users = load_users()
                 return aiohttp.web.json_response({"ok": True, "status": "paid", "credits": cur.get("credits"),
-                                                  "balance": int((users.get(s["username"]) or {}).get("credits", 0))})
+                                                  "balance": round(float((users.get(s["username"]) or {}).get("credits", 0) or 0), 2)})
             if cur.get("status") != "pending":
                 return aiohttp.web.json_response({"ok": True, "status": cur.get("status")})
-            add = int(cur.get("credits") or 0)
+            add = float(cur.get("credits") or 0)
             balance = _fund_grant_credits(cur.get("username"), add)
             if balance is None:
                 return aiohttp.web.json_response({"ok": False, "error": "User not found"})

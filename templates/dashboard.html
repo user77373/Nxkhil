@@ -507,6 +507,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
             <button class="modal-close" onclick="closeFundModal()"><i class="fa-solid fa-xmark"></i></button></div>
         <div class="fund-plan" id="fund-plan">Loading…</div>
         <div class="fund-note" id="fund-note"></div>
+        <div class="field" style="margin:12px 0"><label>Amount to deposit (INR)</label><input id="fund-amount" type="number" min="1" step="1" value="50" inputmode="numeric" oninput="updateFundAmount()"><div id="fund-amount-hint" style="font-size:12px;color:#a9a79b;margin-top:6px"></div></div>
         <div id="fund-fg-wrap" style="margin:12px 0;display:none">
             <button class="launch-btn" type="button" id="fund-fg-btn" onclick="startFamGateway()"><i class="fa-solid fa-bolt"></i><span id="fund-fg-text">Pay now (credits come automatically)</span></button>
             <div id="fund-fg-msg" class="msg"></div>
@@ -1863,11 +1864,17 @@ async function loadFundInfo(){
 
 function renderFundInfo(d){
     const st = d.settings || {};
-    const plan = `${st.credits} credits = \u20b9${st.price}`;
+    _fundSt = st;
+    const rate = Number(d.credit_rate) > 0 ? Number(d.credit_rate) : (Number(st.price) || 50) / Math.max(1, Number(st.credits) || 4);
+    const minAmt = Math.max(1, parseInt(d.min_amount, 10) || 1);
+    _fundRate = rate; _fundMin = minAmt;
+    const amtEl = document.getElementById("fund-amount");
+    if(amtEl){ amtEl.min = minAmt; if((parseInt(amtEl.value, 10) || 0) < minAmt) amtEl.value = Math.max(minAmt, parseInt(st.price, 10) || minAmt); }
+    const plan = `1 credit = \u20b9${rate} \u00b7 minimum \u20b9${minAmt}`;
     const planEl = document.getElementById("fund-plan");
     if(planEl) planEl.innerText = plan;
     const sub = document.getElementById("bb-sub");
-    if(sub) sub.innerHTML = `<span><b>${st.credits} credits</b> \u20b9${st.price}</span><span>UPI / FamPay</span>`;
+    if(sub) sub.innerHTML = `<span><b>\u20b9${rate} = 1 credit</b></span><span>UPI / FamPay</span>`;
     const note = document.getElementById("fund-note");
     if(note) note.innerText = st.note || "";
     const fg = d.famgateway || {};
@@ -1893,6 +1900,7 @@ function renderFundInfo(d){
             payTxt.innerText = "Payment not set up by admin";
         }
     }
+    updateFundAmount();
     const box = document.getElementById("fund-history");
     if(box){
         const rs = d.requests || [];
@@ -1904,6 +1912,25 @@ function renderFundInfo(d){
     }
 }
 
+let _fundSt = {}, _fundRate = 12.5, _fundMin = 1;
+function fmtCr(v){ const n = Number(v) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(2); }
+function updateFundAmount(){
+    const amtEl = document.getElementById("fund-amount");
+    if(!amtEl) return;
+    const amount = Math.max(_fundMin, parseInt(amtEl.value, 10) || _fundMin);
+    const credits = Math.max(0.01, Math.round((amount / _fundRate) * 100) / 100);
+    const hint = document.getElementById("fund-amount-hint");
+    if(hint) hint.innerText = "You get " + fmtCr(credits) + " credits. Minimum " + _fundMin + " rupee; any bigger amount is allowed.";
+    const fgText = document.getElementById("fund-fg-text");
+    if(fgText) fgText.innerText = "Pay " + amount + " rupees, get " + fmtCr(credits) + " credits";
+    const pay = document.getElementById("fund-pay-link");
+    const payTxt = document.getElementById("fund-pay-text");
+    if(pay && _fundSt && _fundSt.upi_id){
+        pay.href = "upi://pay?pa=" + encodeURIComponent(_fundSt.upi_id) + "&pn=" + encodeURIComponent(_fundSt.payee || "NXKHIL GLORY") + "&am=" + encodeURIComponent(amount) + "&cu=INR&tn=" + encodeURIComponent("NXKHIL credits");
+        pay.classList.remove("insufficient");
+        if(payTxt) payTxt.innerText = "Pay " + amount + " rupees now";
+    }
+}
 function openFundModal(){
     document.getElementById("fund-modal").classList.add("active");
     document.getElementById("fund-msg").innerText = "";
@@ -1921,7 +1948,8 @@ async function submitFundRequest(){
     msg.className = "msg";
     if(utr.length < 6){ msg.className = "msg err"; msg.innerText = "Enter correct UTR / transaction ID"; return; }
     try{
-        const r = await fetch("/api/fund/request", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({utr})});
+        const amount = parseInt(document.getElementById("fund-amount").value, 10) || 0;
+        const r = await fetch("/api/fund/request", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({utr, amount})});
         const d = await r.json();
         if(d.ok){
             msg.className = "msg ok";
@@ -1940,7 +1968,8 @@ async function startFamGateway(){
     if(msg){ msg.className = "msg"; msg.innerText = "Creating payment order..."; }
     stopFgTimer();
     try{
-        const r = await fetch("/api/fund/famgateway/create", {method:"POST"});
+        const amount = parseInt(document.getElementById("fund-amount").value, 10) || 0;
+        const r = await fetch("/api/fund/famgateway/create", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({amount})});
         const d = await r.json();
         if(!d.ok){ if(msg){ msg.className="msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); } return; }
         const url = d.checkout_url || d.qr_url || "";

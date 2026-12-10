@@ -439,6 +439,11 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
                 <div class="field" style="margin:0"><label>UPI ID (FamPay)</label><input id="fs-upi" type="text" placeholder="yourname@fam"></div>
             </div>
             <div class="eng-grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
+                <div class="eng-grid" style="grid-template-columns:130px 150px 1fr;margin-top:10px">
+                    <div class="field" style="margin:0"><label>Rupees per 1 credit</label><input id="fs-rate" type="number" min="0.01" step="0.1" value="12.5"></div>
+                    <div class="field" style="margin:0"><label>Minimum deposit (Rs)</label><input id="fs-min" type="number" min="1" value="1"></div>
+                    <div class="field" style="margin:0"><label>Rate preview</label><input id="fs-rate-hint" type="text" readonly value="Rs 50 = 4 credits"></div>
+                </div>
                 <div class="field" style="margin:0"><label>Payee name</label><input id="fs-payee" type="text" value="NXKHIL GLORY"></div>
                 <div class="field" style="margin:0"><label>Note for users</label><input id="fs-note" type="text" placeholder="Pay then send UTR"></div>
             </div>
@@ -450,6 +455,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
                 <input id="fs-fg-enabled" type="checkbox" checked style="width:16px;height:16px">
                 <span>Automatic payment ON (credits are added after FamGateway confirms the payment)</span>
             </label>
+            <div id="fs-fg-status" style="margin-top:10px;font-size:12px;line-height:1.6;color:#a9a79b"></div>
             <div class="msg" id="fs-msg"></div>
         </div>
         <div class="scroll" id="fund-box"><div class="empty"><i class="fa-solid fa-wallet"></i>Loading...</div></div>
@@ -826,6 +832,19 @@ async function loadFundSettings(){
         document.getElementById("fs-fg-api").value = st.famgateway_api || "";
         document.getElementById("fs-fg-url").value = st.famgateway_url || "https://famgateway.in";
         document.getElementById("fs-fg-enabled").checked = st.famgateway_enabled !== false;
+        const rate = Number(st.credit_rate) > 0 ? Number(st.credit_rate) : (Number(st.price) || 50) / Math.max(1, Number(st.credits) || 4);
+        document.getElementById("fs-rate").value = rate;
+        document.getElementById("fs-min").value = st.min_amount || 1;
+        const rh = document.getElementById("fs-rate-hint");
+        if(rh) rh.value = `Rs ${rate} = 1 credit, Rs 100 = ${(100 / rate).toFixed(2)} credits`;
+        const keySet = !!(st.famgateway_api && String(st.famgateway_api).trim());
+        const fgSt = document.getElementById("fs-fg-status");
+        if(fgSt){
+            const on = st.famgateway_enabled !== false;
+            const col = keySet && on ? "#9fdfae" : "#ecd084";
+            const txt = !keySet ? "API key not set. Automatic UPI is off for users." : (!on ? "API key is saved, but automatic payment is switched OFF." : "API key is saved. Automatic UPI is ready.");
+            fgSt.innerHTML = `<b style="color:${col}">FamGateway status: ${txt}</b><br>Get the key from famgateway.in (Dashboard &gt; API). Paste it in the box above, then press Save plan. Minimum deposit for users: Rs ${st.min_amount || 1}.`;
+        }
         const box = document.getElementById("fund-box");
         const reqs = d.requests || [];
         const orders = d.orders || [];
@@ -857,6 +876,8 @@ async function saveFundSettings(){
         upi_id: document.getElementById("fs-upi").value.trim(),
         payee: document.getElementById("fs-payee").value.trim() || "NXKHIL GLORY",
         note: document.getElementById("fs-note").value.trim(),
+        credit_rate: parseFloat(document.getElementById("fs-rate").value) || 0,
+        min_amount: parseInt(document.getElementById("fs-min").value,10) || 1,
         famgateway_api: document.getElementById("fs-fg-api").value.trim(),
         famgateway_url: document.getElementById("fs-fg-url").value.trim() || "https://famgateway.in",
         famgateway_enabled: document.getElementById("fs-fg-enabled").checked
@@ -866,7 +887,7 @@ async function saveFundSettings(){
     try{
         const r = await fetch("/api/admin/fund/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
         const d = await r.json();
-        if(d.ok){ msg.className = "msg ok"; msg.innerText = `\u2705 Saved: ${d.settings.credits} credits = \u20b9${d.settings.price}`; toast("Plan saved", "success"); loadFundSettings(); }
+        if(d.ok){ msg.className = "msg ok"; msg.innerText = `\u2705 Saved: 1 credit = Rs ${d.settings.credit_rate}, minimum Rs ${d.settings.min_amount}`; toast("Plan saved", "success"); loadFundSettings(); }
         else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
     }catch(e){ toast("Network error", "error"); }
 }
