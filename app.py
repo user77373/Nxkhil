@@ -621,15 +621,30 @@ def _fund_min_amount(st: dict) -> int:
         return 1
 
 
-def _fund_credits_for(amount, st: dict) -> float:
-    """Credits for any rupee amount, from the admin rate."""
+def _user_rate(user: Optional[dict], st: dict) -> float:
+    """Rupees for 1 credit for one user.
+
+    The admin can set a lower price for a single user. A missing or zero
+    ``credit_rate`` on the user means the default (global) price.
+    """
+    try:
+        rate = float((user or {}).get("credit_rate") or 0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    if rate > 0:
+        return round(rate, 2)
+    return _fund_rate(st)
+
+
+def _fund_credits_for(amount, st: dict, user: Optional[dict] = None) -> float:
+    """Credits for any rupee amount, from the admin rate (or the user price)."""
     try:
         amount = float(amount)
     except (TypeError, ValueError):
         return 0.0
     if amount <= 0:
         return 0.0
-    return max(0.01, round(amount / _fund_rate(st), 2))
+    return max(0.01, round(amount / _user_rate(user, st), 2))
 
 
 def _fg_normalize_status(data: Any) -> str:
@@ -4021,10 +4036,24 @@ async def api_admin_users(request):
     s = _current_user(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
-    out = [
-        {"username": k, "credits": v.get("credits", 0), "guilds": v.get("guilds", []), "created": v.get("created", 0)}
-        for k, v in load_users().items()
-    ]
+    fst = load_fund()["settings"]
+    default_rate = _fund_rate(fst)
+    out = []
+    for k, v in load_users().items():
+        try:
+            own_rate = round(float(v.get("credit_rate") or 0), 2)
+        except (TypeError, ValueError):
+            own_rate = 0.0
+        out.append({
+            "username": k,
+            "credits": v.get("credits", 0),
+            "guilds": v.get("guilds", []),
+            "created": v.get("created", 0),
+            "credit_rate": own_rate if own_rate > 0 else 0,
+            "custom_rate": own_rate > 0,
+            "rate": _user_rate(v, fst),
+            "default_rate": default_rate,
+        })
     out.sort(key=lambda x: x.get("created", 0), reverse=True)
     return aiohttp.web.json_response({"ok": True, "users": out})
 
@@ -4155,10 +4184,33 @@ async def api_admin_user_action(request):
     if username not in users:
         return aiohttp.web.json_response({"ok": False, "error": "User not found"})
     if action == "set_credits":
-        val = max(0, int(body.get("credits", 0)))
+        try:
+            val = max(0.0, round(float(body.get("credits", 0) or 0), 2))
+        except (TypeError, ValueError):
+            val = 0.0
         users[username]["credits"] = val
         save_users(users)
         return aiohttp.web.json_response({"ok": True, "new_balance": val})
+    if action == "set_credit_rate":
+        raw = body.get("credit_rate", 0)
+        try:
+            rate = round(float(raw or 0), 2)
+        except (TypeError, ValueError):
+            return aiohttp.web.json_response({"ok": False, "error": "Enter a correct price"})
+        if rate < 0:
+            return aiohttp.web.json_response({"ok": False, "error": "Price cannot be negative"})
+        fst = load_fund()["settings"]
+        default_rate = _fund_rate(fst)
+        if rate > 0:
+            users[username]["credit_rate"] = rate
+        else:
+            users[username].pop("credit_rate", None)
+        save_users(users)
+        eff = _user_rate(users[username], fst)
+        bot_state.log(f"[PRICE] {username}: 1 credit = Rs {eff} (admin {s['username']})", "info")
+        return aiohttp.web.json_response({"ok": True, "credit_rate": eff, "custom_rate": rate > 0,
+                                          "default_rate": default_rate,
+                                          "four_price": round(eff * 4, 2), "four_credits": 4})
     if action == "reset_password":
         pw = str(body.get("password") or "").strip()
         if len(pw) < 4:
@@ -4276,19 +4328,28 @@ async def api_fund_info(request):
     mine.sort(key=lambda r: r.get("created", 0), reverse=True)
     users = load_users()
     st = data["settings"]
+    user = users.get(s["username"]) or {}
     fg_key, _fg_base = _fg_config()
     orders = [o for o in data.get("fg_orders") or [] if o.get("username") == s["username"]]
     orders.sort(key=lambda o: o.get("created", 0), reverse=True)
+    rate = _user_rate(user, st)
+    # Send the user price to the browser, but never the gateway API key.
+    st_out = {k: v for k, v in st.items() if k != "famgateway_api"}
+    st_out["credit_rate"] = rate
+    st_out["price"] = round(rate * 4, 2)
+    st_out["credits"] = 4
     return aiohttp.web.json_response({
         "ok": True,
-        "settings": st,
+        "settings": st_out,
         "requests": mine[:20],
         "orders": orders[:10],
         "famgateway": {
             "enabled": bool(st.get("famgateway_enabled", True)),
             "ready": bool(fg_key),
         },
-        "credit_rate": _fund_rate(st),
+        "credit_rate": rate,
+        "default_rate": _fund_rate(st),
+        "custom_rate": bool(user.get("credit_rate")),
         "min_amount": _fund_min_amount(st),
         "balance": int((users.get(s["username"]) or {}).get("credits", 0)),
     })
@@ -4305,6 +4366,7 @@ async def api_fund_request(request):
         return aiohttp.web.json_response({"ok": False, "error": "Enter the correct UTR / transaction ID"})
     data = load_fund()
     st = data["settings"]
+    fund_user = (load_users().get(s["username"]) or {})
     raw_amount = body.get("amount")
     if raw_amount is None or str(raw_amount).strip() == "":
         amount = int(st.get("price") or 50)
@@ -4328,7 +4390,7 @@ async def api_fund_request(request):
         "id": secrets.token_hex(5),
         "username": s["username"],
         "utr": utr,
-        "credits": _fund_credits_for(amount, st),
+        "credits": _fund_credits_for(amount, st, fund_user),
         "amount": amount,
         "status": "pending",
         "created": time.time(),
@@ -4367,15 +4429,16 @@ async def api_admin_fund_action(request):
         uname = req.get("username")
         if uname not in users:
             return aiohttp.web.json_response({"ok": False, "error": "User not found"})
-        add = int(req.get("credits") or 0)
-        users[uname]["credits"] = int(users[uname].get("credits", 0)) + add
-        save_users(users)
+        add = round(float(req.get("credits") or 0), 2)
+        balance = _fund_grant_credits(uname, add)
+        if balance is None:
+            return aiohttp.web.json_response({"ok": False, "error": "User not found"})
         req["status"] = "approved"
         req["handled_at"] = time.time()
         req["handled_by"] = s["username"]
         save_fund(data)
         bot_state.log(f"[FUND] Admin approved {uname}: +{add} credits (Rs {req.get('amount')})", "success")
-        return aiohttp.web.json_response({"ok": True, "new_balance": users[uname]["credits"], "credits": add})
+        return aiohttp.web.json_response({"ok": True, "new_balance": balance, "credits": add})
     if action == "reject":
         req["status"] = "rejected"
         req["handled_at"] = time.time()
@@ -4458,9 +4521,9 @@ async def api_fund_fg_create(request):
     min_amt = _fund_min_amount(st)
     if amount < min_amt:
         return aiohttp.web.json_response({"ok": False, "error": f"Minimum deposit is Rs {min_amt}"})
-    credits = _fund_credits_for(amount, st)
     users = load_users()
     user = users.get(s["username"]) or {}
+    credits = _fund_credits_for(amount, st, user)
     res = await _fg_create_order(amount, str(s["username"]), str(user.get("phone") or ""),
                                  f"NXKHIL {credits} credits")
     if res.get("status") != "success":
