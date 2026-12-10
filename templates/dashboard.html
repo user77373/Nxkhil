@@ -340,6 +340,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     </div>
     <div class="tb-right">
         <div class="tb-pill"><i class="fa-solid fa-coins"></i><span id="credits-value">0</span> credits</div>
+        <a class="tb-pill" id="admin-link" href="/admin-panel" style="display:none;text-decoration:none"><i class="fa-solid fa-shield-halved"></i> Admin</a>
         <button class="tb-pill add-fund-btn" type="button" onclick="openFundModal()"><i class="fa-solid fa-wallet"></i> Add Fund</button>
         <button class="tb-avatar" id="tb-avatar" onclick="toggleAvatarMenu()">U</button>
     </div>
@@ -657,6 +658,20 @@ async function loadMe(){
         document.getElementById("acc-username").innerText = d.username;
         document.getElementById("acc-credits").innerText = d.credits;
         document.getElementById("avatar-uname").innerText = "@" + d.username;
+        const adminLink = document.getElementById("admin-link");
+        if(adminLink) adminLink.style.display = d.is_admin ? "" : "none";
+        if(d.is_admin){
+            const acct = document.getElementById("page-account");
+            if(acct && !document.getElementById("admin-panel-btn")){
+                const a = document.createElement("a");
+                a.id = "admin-panel-btn";
+                a.href = "/admin-panel";
+                a.className = "launch-btn";
+                a.style.cssText = "display:block;text-decoration:none;margin-bottom:14px";
+                a.innerHTML = '<i class="fa-solid fa-shield-halved"></i> Open Admin Panel (price / FamGateway)';
+                acct.insertBefore(a, acct.firstChild);
+            }
+        }
         updateLaunchButton();
     }catch(e){ location.href = "/"; }
 }
