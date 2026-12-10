@@ -316,7 +316,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
 
     <div class="admin-intro"><div><div class="intro-kicker">JXE GLORY · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, notices, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
 
-    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#fund"><i class="fa-solid fa-wallet"></i>Add Fund</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
+    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#quickfund"><i class="fa-solid fa-tags"></i>Price &amp; FamGateway</a><a href="#fund"><i class="fa-solid fa-wallet"></i>Add Fund</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
 
     <!-- Master Quick Controls -->
     <div class="adm-bulk-bar">
@@ -381,6 +381,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
             </div>
         </div>
 
+        <div class="card" id="quickfund"><div class="card-head"><div class="card-ic"><i class="fa-solid fa-tags"></i></div><div class="card-title">Price &amp; FamGateway (Quick Edit)</div></div><div class="card-body"><div class="eng-grid"><div class="field"><label>Rupees per 1 credit</label><input id="qs-rate" type="number" min="0.01" step="0.1" value="12.5"></div><div class="field"><label>Minimum deposit (Rs)</label><input id="qs-min" type="number" min="1" value="1"></div></div><div class="field"><label>FamGateway API key</label><input id="qs-fg-api" type="password" placeholder="Paste FAMGATEWAY key" autocomplete="off"></div><div class="field"><label>FamGateway URL</label><input id="qs-fg-url" type="text" value="https://famgateway.in"></div><label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:#a9a79b;cursor:pointer"><input id="qs-fg-en" type="checkbox" checked style="width:16px;height:16px"><span>Automatic UPI ON</span></label><button class="btn btn-gold" style="width:100%;justify-content:center;margin-top:10px" type="button" onclick="saveQuickFund()"><i class="fa-solid fa-floppy-disk"></i> Save price &amp; gateway</button><div id="qs-msg" class="msg"></div><div id="qs-status" style="font-size:11.5px;color:#a9a79b;margin-top:6px"></div></div></div>
         <div class="card" id="engine">
             <div class="card-head"><div class="card-ic"><i class="fa-solid fa-sliders"></i></div><div class="card-title">Engine Live Tuning</div></div>
             <div class="card-body">
@@ -832,6 +833,16 @@ async function loadFundSettings(){
         document.getElementById("fs-fg-api").value = st.famgateway_api || "";
         document.getElementById("fs-fg-url").value = st.famgateway_url || "https://famgateway.in";
         document.getElementById("fs-fg-enabled").checked = st.famgateway_enabled !== false;
+        const qRate = document.getElementById("qs-rate");
+        if(qRate){
+            qRate.value = Number(st.credit_rate) > 0 ? Number(st.credit_rate) : (Number(st.price) || 50) / Math.max(1, Number(st.credits) || 4);
+            document.getElementById("qs-min").value = st.min_amount || 1;
+            document.getElementById("qs-fg-api").value = st.famgateway_api || "";
+            document.getElementById("qs-fg-url").value = st.famgateway_url || "https://famgateway.in";
+            document.getElementById("qs-fg-en").checked = st.famgateway_enabled !== false;
+            const qst = document.getElementById("qs-status");
+            if(qst) qst.innerText = (st.famgateway_api && String(st.famgateway_api).trim()) ? "FamGateway key saved." : "FamGateway key not set yet.";
+        }
         const rate = Number(st.credit_rate) > 0 ? Number(st.credit_rate) : (Number(st.price) || 50) / Math.max(1, Number(st.credits) || 4);
         document.getElementById("fs-rate").value = rate;
         document.getElementById("fs-min").value = st.min_amount || 1;
@@ -890,6 +901,26 @@ async function saveFundSettings(){
         if(d.ok){ msg.className = "msg ok"; msg.innerText = `\u2705 Saved: 1 credit = Rs ${d.settings.credit_rate}, minimum Rs ${d.settings.min_amount}`; toast("Plan saved", "success"); loadFundSettings(); }
         else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
     }catch(e){ toast("Network error", "error"); }
+}
+
+async function saveQuickFund(){
+    const body = {
+        credit_rate: parseFloat(document.getElementById("qs-rate").value) || 0,
+        min_amount: parseInt(document.getElementById("qs-min").value,10) || 1,
+        upi_id: (document.getElementById("fs-upi") || {}).value || "",
+        payee: ((document.getElementById("fs-payee") || {}).value || "").trim() || "NXKHIL GLORY",
+        famgateway_api: document.getElementById("qs-fg-api").value.trim(),
+        famgateway_url: document.getElementById("qs-fg-url").value.trim() || "https://famgateway.in",
+        famgateway_enabled: document.getElementById("qs-fg-en").checked
+    };
+    const msg = document.getElementById("qs-msg");
+    msg.className = "msg";
+    try{
+        const r = await fetch("/api/admin/fund/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+        const d = await r.json();
+        if(d.ok){ msg.className = "msg ok"; msg.innerText = `\u2705 Saved: 1 credit = Rs ${d.settings.credit_rate}, min Rs ${d.settings.min_amount}`; toast("Price & gateway saved", "success"); loadFundSettings(); }
+        else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
+    }catch(e){ msg.className = "msg err"; msg.innerText = "Network error"; }
 }
 
 async function fundAction(id, action){
