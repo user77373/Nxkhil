@@ -576,6 +576,50 @@ def _can_use_team(s, t: dict) -> bool:
     return _team_owner(t) == str(s.get("username") or "").strip().lower()
 
 
+def _backfill_team_owners():
+    """Give old squads (saved before owners existed) back to the user who launched them."""
+    try:
+        if not os.path.isdir(TEAMS_DIR):
+            return
+        users = load_users()
+        for fname in os.listdir(TEAMS_DIR):
+            if not (fname.startswith("group_") and fname.endswith(".json")):
+                continue
+            fp = os.path.join(TEAMS_DIR, fname)
+            try:
+                with open(fp, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+            except Exception:
+                continue
+            if d.get("owner"):
+                continue
+            cid = str(d.get("clan_id") or "")
+            if not cid:
+                continue
+            created = float(d.get("created_at") or 0)
+            best, best_diff = None, 1e18
+            for uname, rec in users.items():
+                if rec.get("is_admin"):
+                    continue
+                for g in rec.get("guilds", []) or []:
+                    gid = str(g.get("clan_id") or g.get("guild_id") or "")
+                    if gid != cid:
+                        continue
+                    diff = abs(float(g.get("at") or 0) - created)
+                    if diff < best_diff:
+                        best, best_diff = uname, diff
+            if best and best_diff <= 1800:
+                d["owner"] = str(best).strip().lower()
+                try:
+                    with open(fp, "w", encoding="utf-8") as f:
+                        json.dump(d, f, indent=2)
+                    print(f"[TEAM] Squad {d.get('group_id') or cid} assigned to {d['owner']}")
+                except Exception:
+                    pass
+    except Exception as e:
+        print(f"[TEAM] owner backfill skipped: {e}")
+
+
 def _admin_only(s):
     if not s:
         return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
@@ -3951,6 +3995,7 @@ async def api_admin_history(request):
 # ==================== WEB APPLICATION INITIALIZATION ====================
 def create_web_app() -> aiohttp.web.Application:
     app = aiohttp.web.Application()
+    _backfill_team_owners()
 
     # Route mappings
     app.router.add_get("/", serve_login)
