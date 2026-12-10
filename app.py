@@ -558,6 +558,32 @@ def _current_user(request):
     return _sessions[token]
 
 
+def _is_admin(s) -> bool:
+    return bool(s and s.get("is_admin"))
+
+
+def _team_owner(t: dict) -> str:
+    """Owner of a squad. Teams without an owner belong to the admin."""
+    return str(t.get("owner") or "").strip().lower() or "admin"
+
+
+def _can_use_team(s, t: dict) -> bool:
+    """Admin controls every squad; a user controls only their own."""
+    if not s:
+        return False
+    if _is_admin(s):
+        return True
+    return _team_owner(t) == str(s.get("username") or "").strip().lower()
+
+
+def _admin_only(s):
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
+    if not _is_admin(s):
+        return aiohttp.web.json_response({"ok": False, "error": "Admin only"}, status=403)
+    return None
+
+
 # ==================== TEAMS STORAGE ====================
 def _next_unique_group_id(clan_id: str) -> str:
     base = str(clan_id).strip()
@@ -582,13 +608,14 @@ def _invalidate_teams_memo():
     _teams_memo_time = 0.0
 
 
-def save_team_file(clan_id: str, region: str, accounts: list, group_id: Optional[str] = None) -> str:
+def save_team_file(clan_id: str, region: str, accounts: list, group_id: Optional[str] = None, owner: Optional[str] = None) -> str:
     gid = str(group_id).strip() if group_id else _next_unique_group_id(str(clan_id))
     path = os.path.join(TEAMS_DIR, f"group_{gid}.json")
     data = {
         "clan_id": str(clan_id),
         "region": str(region).upper(),
         "group_id": gid,
+        "owner": str(owner or "admin").strip().lower() or "admin",
         "created_at": time.time(),
         "accounts": accounts,
     }
@@ -2290,7 +2317,7 @@ async def create_four_accounts(region: str, clan_id: str, count: int = 4, passwo
             }
             for a in accounts
         ]
-        gid = save_team_file(clan_id, region, team_accounts)
+        gid = save_team_file(clan_id, region, team_accounts, owner=owner_username)
         _prog(f"[TEAM SAVED] Created Group {gid} ({len(accounts)} bots)")
 
         # Pre-seed session cache with active tokens and real session keys (only when JWT exists)
@@ -2451,7 +2478,24 @@ def _resolve_weekly_baseline(ch: dict, cur_t: int, cur_w: int) -> int:
 
 
 async def api_stats(request):
-    accs = list(bot_state.accounts.values())
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
+    _all_teams = load_all_team_files()
+    if _is_admin(s):
+        teams_raw = _all_teams
+        accs = list(bot_state.accounts.values())
+    else:
+        teams_raw = [t for t in _all_teams if _can_use_team(s, t)]
+        _allowed = set()
+        for _t in teams_raw:
+            for _a in _t.get("accounts", []):
+                _allowed.add(str(_a.get("uid") or ""))
+                _allowed.add(str(_a.get("account_id") or ""))
+        accs = [
+            a for a in bot_state.accounts.values()
+            if str(a.get("uid")) in _allowed or str(a.get("account_id")) in _allowed
+        ]
     online = sum(
         1 for a in accs
         if not a.get("is_paused")
@@ -2461,7 +2505,6 @@ async def api_stats(request):
     uptime = max(1, int(time.time() - bot_state.start_time))
     uptime_h = max(0.016, uptime / 3600.0)
     clan_hist = _load_clan_history()
-    teams_raw = load_all_team_files()
     clan_summaries = {}
     for cid in {str(t.get("clan_id") or "") for t in teams_raw if t.get("clan_id")}:
         ch = clan_hist.get(cid, {})
@@ -2553,6 +2596,9 @@ async def api_stats(request):
 
 
 async def api_state(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     data = {
         "creating": bot_state.creating,
         "create_meta": bot_state.create_meta,
@@ -2564,6 +2610,8 @@ async def api_state(request):
 
 
 async def api_progress(request):
+    if not _current_user(request):
+        return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
     return aiohttp.web.json_response({
         "creating": bot_state.creating,
         "create_meta": bot_state.create_meta,
@@ -2572,11 +2620,17 @@ async def api_progress(request):
 
 
 async def api_logs_clear(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     bot_state.logs = []
     return aiohttp.web.json_response({"ok": True})
 
 
 async def api_create_team(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     try:
         body = await request.json()
         region = str(body.get("region", "BD")).upper()
@@ -2592,6 +2646,9 @@ async def api_create_team(request):
 
 
 async def api_account_add(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     try:
         body = await request.json()
         uid = str(body.get("uid", "")).strip()
@@ -2606,6 +2663,9 @@ async def api_account_add(request):
 
 
 async def api_account_delete(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     try:
         body = await request.json()
         uid = str(body.get("uid", "")).strip()
@@ -2628,6 +2688,9 @@ async def api_account_delete(request):
 
 
 async def api_account_refresh(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     try:
         body = await request.json()
         uid = str(body.get("uid", "")).strip()
@@ -2638,6 +2701,9 @@ async def api_account_refresh(request):
 
 
 async def api_account_pause(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     try:
         body = await request.json()
         uid = str(body.get("uid", "")).strip()
@@ -2648,6 +2714,9 @@ async def api_account_pause(request):
 
 
 async def api_account_pause_all(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     try:
         accs = list(bot_state.accounts.keys())
         all_paused = all(bot_state.is_paused(u) for u in accs) if accs else False
@@ -2660,6 +2729,9 @@ async def api_account_pause_all(request):
 
 
 async def api_account_restart(request):
+    _denied = _admin_only(_current_user(request))
+    if _denied is not None:
+        return _denied
     try:
         body = await request.json()
         uid = str(body.get("uid", "")).strip()
@@ -2824,7 +2896,10 @@ async def api_start_guild(request):
 
 
 async def api_teams(request):
-    teams = load_all_team_files()
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
+    teams = [t for t in load_all_team_files() if _can_use_team(s, t)]
     hist = _load_clan_history()
     now = time.time()
     first_sync_clans = set()
@@ -2962,6 +3037,9 @@ async def api_teams(request):
 
 
 async def api_team_delete(request):
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
     body = await request.json()
     group_id = str(body.get("group_id") or "").strip()
     clan_id = str(body.get("clan_id") or "").strip()
@@ -2975,6 +3053,8 @@ async def api_team_delete(request):
                 try:
                     with open(fp, "r", encoding="utf-8") as f:
                         d = json.load(f)
+                    if not _can_use_team(s, d):
+                        continue
                     tgid = str(d.get("group_id") or d.get("clan_id") or "")
                     tcid = str(d.get("clan_id") or "")
                     if group_id:
@@ -3056,6 +3136,9 @@ def _restart_team_accounts(t: dict) -> int:
 
 
 async def api_team_action(request):
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
     try:
         body = await request.json()
         group_id = str(body.get("group_id") or "").strip()
@@ -3065,6 +3148,8 @@ async def api_team_action(request):
             return aiohttp.web.json_response({"ok": False, "error": "Invalid action"})
         target_teams = []
         for t in load_all_team_files():
+            if not _can_use_team(s, t):
+                continue
             tgid = str(t.get("group_id") or t.get("clan_id") or "")
             tcid = str(t.get("clan_id") or "")
             if group_id and tgid == group_id:
@@ -3130,7 +3215,7 @@ async def api_squad_info(request):
         return aiohttp.web.json_response({"ok": False, "error": "clan_id or group_id is required"})
     bots = []
     token_cache = _load_token_cache()
-    for t in load_all_team_files():
+    for t in [x for x in load_all_team_files() if _can_use_team(s, x)]:
         tgid = str(t.get("group_id") or t.get("clan_id") or "")
         tcid = str(t.get("clan_id") or "")
         if group_id:
@@ -3525,9 +3610,19 @@ async def fetch_clan_info_live(clan_id: str, region: str = "BD", force: bool = F
 
 
 async def api_clan_info(request):
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
     clan_id = str(request.rel_url.query.get("clan_id", "")).strip()
     region = str(request.rel_url.query.get("region", "BD")).strip() or "BD"
     force = request.rel_url.query.get("refresh") in ("1", "true", "yes")
+    if not _is_admin(s):
+        mine = {
+            str(t.get("clan_id") or "")
+            for t in load_all_team_files() if _can_use_team(s, t)
+        }
+        if clan_id and clan_id not in mine:
+            return aiohttp.web.json_response({"ok": False, "error": "Not your guild"}, status=403)
     data = await fetch_clan_info_live(clan_id, region=region, force=force)
     return aiohttp.web.json_response(data)
 
@@ -3541,6 +3636,13 @@ async def api_clan_reset_baseline(request):
     region = str(body.get("region") or "BD").strip() or "BD"
     if not cid or not cid.isdigit():
         return aiohttp.web.json_response({"ok": False, "error": "Invalid clan_id"})
+    if not _is_admin(s):
+        mine = {
+            str(t.get("clan_id") or "")
+            for t in load_all_team_files() if _can_use_team(s, t)
+        }
+        if cid not in mine:
+            return aiohttp.web.json_response({"ok": False, "error": "Not your guild"}, status=403)
     live = await fetch_clan_info_live(cid, region=region, force=True)
     hist = _load_clan_history()
     ch = hist.get(cid, {})
