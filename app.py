@@ -4386,40 +4386,36 @@ async def api_fund_info(request):
     })
 
 
-async def api_fund_request(request):
-    s = _current_user(request)
-    if not s:
-        return aiohttp.web.json_response({"ok": False, "error": "Login required"})
-    body = await request.json()
-    utr = str(body.get("utr") or "").strip().upper()
-    utr = "".join(ch for ch in utr if ch.isalnum())
+def _create_fund_request(username: str, amount, utr) -> dict:
+    """Make one Add Fund request (used by the web dashboard and the bot)."""
+    utr = "".join(ch for ch in str(utr or "").strip().upper() if ch.isalnum())
     if len(utr) < 6 or len(utr) > 40:
-        return aiohttp.web.json_response({"ok": False, "error": "Enter the correct UTR / transaction ID"})
+        return {"ok": False, "error": "Enter the correct UTR / transaction ID"}
     data = load_fund()
     st = data["settings"]
-    fund_user = (load_users().get(s["username"]) or {})
-    raw_amount = body.get("amount")
-    if raw_amount is None or str(raw_amount).strip() == "":
+    users = load_users()
+    fund_user = users.get(username) or {}
+    if amount is None or str(amount).strip() == "":
         amount = int(st.get("price") or 50)
     else:
         try:
-            amount = int(float(raw_amount))
+            amount = int(float(amount))
         except (TypeError, ValueError):
             amount = 0
     min_amt = _fund_min_amount(st)
     if amount < min_amt:
-        return aiohttp.web.json_response({"ok": False, "error": f"Minimum deposit is Rs {min_amt}"})
+        return {"ok": False, "error": f"Minimum deposit is Rs {min_amt}"}
     if not str(st.get("upi_id") or "").strip():
-        return aiohttp.web.json_response({"ok": False, "error": "Payment is not set up yet. Contact admin."})
+        return {"ok": False, "error": "Payment is not set up yet. Contact admin."}
     for r in data["requests"]:
         if str(r.get("utr") or "").upper() == utr and r.get("status") in ("pending", "approved"):
-            return aiohttp.web.json_response({"ok": False, "error": "This UTR is already used"})
-    pending = [r for r in data["requests"] if r.get("username") == s["username"] and r.get("status") == "pending"]
+            return {"ok": False, "error": "This UTR is already used"}
+    pending = [r for r in data["requests"] if r.get("username") == username and r.get("status") == "pending"]
     if len(pending) >= 3:
-        return aiohttp.web.json_response({"ok": False, "error": "You already have 3 pending requests. Wait for admin."})
+        return {"ok": False, "error": "You already have 3 pending requests. Wait for admin."}
     req = {
         "id": secrets.token_hex(5),
-        "username": s["username"],
+        "username": username,
         "utr": utr,
         "credits": _fund_credits_for(amount, st, fund_user),
         "amount": amount,
@@ -4428,8 +4424,16 @@ async def api_fund_request(request):
     }
     data["requests"].append(req)
     save_fund(data)
-    bot_state.log(f"[FUND] {s['username']} sent a payment request: {req['credits']} credits for Rs {req['amount']} (UTR {utr})", "info")
-    return aiohttp.web.json_response({"ok": True, "request": req})
+    bot_state.log(f"[FUND] {username} sent a payment request: {req['credits']} credits for Rs {req['amount']} (UTR {utr})", "info")
+    return {"ok": True, "request": req}
+
+
+async def api_fund_request(request):
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Login required"})
+    body = await request.json()
+    return aiohttp.web.json_response(_create_fund_request(s["username"], body.get("amount"), body.get("utr")))
 
 
 async def api_admin_funds(request):
