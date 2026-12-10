@@ -461,6 +461,36 @@ button:disabled{opacity:.5;cursor:not-allowed}
         </div>
     </div>
 
+    <!-- API -->
+    <div class="tab-page" id="page-api">
+        <div class="card">
+            <div class="card-head"><div class="card-ic"><i class="fa-solid fa-code"></i></div>
+                <div class="card-title">Reseller API</div></div>
+            <div style="font-size:13px;color:#a9a79b;line-height:1.6;margin-bottom:12px">
+                Make an API key here. Give the key to your partner. Their website can then
+                launch bots and sell them. Every launch takes credits from <b>your</b> account.
+            </div>
+            <div class="field" style="margin-bottom:12px"><label>Key name</label>
+                <input id="api-label" type="text" placeholder="e.g. My shop" maxlength="40"></div>
+            <button class="launch-btn" type="button" onclick="createApiKey()">
+                <i class="fa-solid fa-plus"></i> Create API key</button>
+            <div id="api-msg" class="msg"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><div class="card-ic"><i class="fa-solid fa-key"></i></div>
+                <div class="card-title">My API keys</div></div>
+            <div id="api-keys">
+                <div class="empty-groups"><div class="box"><i class="fa-solid fa-key"></i></div>
+                    <div class="t1">No API key yet</div><div class="t2">Make one to start</div></div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-head"><div class="card-ic"><i class="fa-solid fa-book"></i></div>
+                <div class="card-title">How to connect</div></div>
+            <div id="api-docs" style="font-size:12.5px;color:#cfcabb;line-height:1.7"></div>
+        </div>
+    </div>
+
     <!-- ACCOUNT -->
     <div class="tab-page" id="page-account">
         <div class="card">
@@ -499,6 +529,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <button class="nav-btn active" data-tab="home" onclick="switchTab('home',this)"><i class="fa-solid fa-house"></i>Home</button>
     <button class="nav-btn" data-tab="coupons" onclick="switchTab('coupons',this)"><i class="fa-solid fa-ticket"></i>Coupons</button>
     <button class="nav-btn" data-tab="history" onclick="switchTab('history',this)"><i class="fa-solid fa-clock-rotate-left"></i>History</button>
+    <button class="nav-btn" data-tab="api" onclick="switchTab('api',this)"><i class="fa-solid fa-code"></i>API</button>
     <button class="nav-btn" data-tab="account" onclick="switchTab('account',this)"><i class="fa-solid fa-user-gear"></i>Account</button>
 </nav>
 
@@ -650,6 +681,7 @@ function switchTab(name, btn){
     if(pg) pg.classList.add("active");
     if(name === "history") loadHistory();
     if(name === "account") loadMe();
+    if(name === "api") loadApiKeys();
 }
 
 async function loadMe(){
@@ -1821,6 +1853,93 @@ async function loadHistory(){
             </div>`;
         }).join("");
     }catch(e){}
+}
+
+// Reseller API
+let apiDocsDone = false;
+function apiDocsHtml(){
+    const base = location.origin;
+    const curl = 'curl -X POST ' + base + '/api/v1/launch \\\n'
+        + '  -H "X-API-Key: YOUR_KEY" \\\n'
+        + '  -H "Content-Type: application/json" \\\n'
+        + '  -d \'{"region":"IND","clan_id":"3101807266","count":4}\'';
+    return ''
+        + '<div style="margin-bottom:8px"><b>Base URL:</b> <code>' + esc(base) + '</code></div>'
+        + '<div style="margin-bottom:8px"><b>Header:</b> <code>X-API-Key: YOUR_KEY</code></div>'
+        + '<div style="margin-bottom:6px"><b>1.</b> <code>GET /api/v1/me</code> - your credits and price</div>'
+        + '<div style="margin-bottom:6px"><b>2.</b> <code>GET /api/v1/plans</code> - packs, prices, regions</div>'
+        + '<div style="margin-bottom:6px"><b>3.</b> <code>POST /api/v1/launch</code> - start bots (credits are taken now)</div>'
+        + '<div style="margin-bottom:6px"><b>4.</b> <code>GET /api/v1/orders/ORDER_ID</code> - status, UID and password</div>'
+        + '<div style="margin-bottom:6px"><b>5.</b> <code>GET /api/v1/orders</code> - your last 20 orders</div>'
+        + '<div style="margin:10px 0 4px"><b>Launch example</b></div>'
+        + '<pre style="white-space:pre-wrap;word-break:break-all;background:#141310;border:1px solid #2c2a24;border-radius:8px;padding:10px;font-size:11.5px;color:#e6dfc9">' + esc(curl) + '</pre>'
+        + '<div style="margin:10px 0 4px"><b>Answer</b></div>'
+        + '<pre style="white-space:pre-wrap;word-break:break-all;background:#141310;border:1px solid #2c2a24;border-radius:8px;padding:10px;font-size:11.5px;color:#e6dfc9">' + esc('{"ok":true,"order":{"id":"ord_ab12cd34","status":"running"},"credits_left":8}') + '</pre>'
+        + '<div style="margin-top:8px;color:#a9a79b">Bots take about 1-3 minutes. If a launch fails, the credits go back to your account.</div>';
+}
+
+async function loadApiKeys(){
+    const box = document.getElementById("api-keys");
+    if(!box) return;
+    const docs = document.getElementById("api-docs");
+    if(docs && !apiDocsDone){ apiDocsDone = true; docs.innerHTML = apiDocsHtml(); }
+    try{
+        const r = await fetch("/api/user/api/keys");
+        const d = await r.json();
+        if(!d.ok || !d.keys || !d.keys.length){
+            box.innerHTML = '<div class="empty-groups"><div class="box"><i class="fa-solid fa-key"></i></div><div class="t1">No API key yet</div><div class="t2">Make one to start</div></div>';
+            return;
+        }
+        box.innerHTML = d.keys.map(k => {
+            const ts = k.created ? new Date(k.created*1000).toLocaleDateString() : "-";
+            const state = k.active ? "active" : "revoked";
+            return '<div class="tx-row">'
+                + '<div class="tx-ic ' + (k.active ? 'in' : 'out') + '"><i class="fa-solid fa-key"></i></div>'
+                + '<div class="tx-info">'
+                + '<div class="tx-title">' + esc(k.label || "API key") + ' <span style="font-size:11px;color:' + (k.active ? '#9fdfae' : '#e08a8a') + '">(' + state + ')</span></div>'
+                + '<div class="tx-time" style="word-break:break-all;font-family:monospace;color:#e6dfc9">' + esc(k.key) + '</div>'
+                + '<div class="tx-time">' + k.calls + ' calls &middot; made ' + ts + '</div>'
+                + '</div>'
+                + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+                + '<button class="sq-mini-btn" type="button" onclick="copyApiKey(\'' + k.key + '\')"><i class="fa-solid fa-copy"></i></button>'
+                + '<button class="sq-mini-btn" type="button" onclick="deleteApiKey(\'' + k.key + '\')"><i class="fa-solid fa-trash"></i></button>'
+                + '</div></div>';
+        }).join("");
+    }catch(e){}
+}
+
+async function createApiKey(){
+    const msg = document.getElementById("api-msg");
+    msg.className = "msg";
+    try{
+        const r = await fetch("/api/user/api/keys", {method:"POST", headers:{"Content-Type":"application/json"},
+            body: JSON.stringify({label: document.getElementById("api-label").value.trim()})});
+        const d = await r.json();
+        if(d.ok){
+            document.getElementById("api-label").value = "";
+            msg.className = "msg ok";
+            msg.innerText = "✅ Key made. Copy it now.";
+            toast("API key created", "success");
+            loadApiKeys();
+        } else {
+            msg.className = "msg err";
+            msg.innerText = "❌ " + (d.error || "Failed");
+        }
+    }catch(e){ toast("Network error", "error"); }
+}
+
+function copyApiKey(key){
+    navigator.clipboard.writeText(key).then(()=>toast("Key copied", "success")).catch(()=>toast("Copy failed", "error"));
+}
+
+async function deleteApiKey(key){
+    if(!confirm("Delete this API key? The partner site will stop working.")) return;
+    try{
+        const r = await fetch("/api/user/api/keys/delete", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key:key})});
+        const d = await r.json();
+        if(d.ok){ toast("Key deleted", "success"); loadApiKeys(); }
+        else toast(d.error || "Failed", "error");
+    }catch(e){ toast("Network error", "error"); }
 }
 
 // Password

@@ -105,6 +105,8 @@ CLAN_HISTORY_FILE = _data_file("clan_history.json")
 USERS_FILE = _data_file("users.json")
 COUPONS_FILE = _data_file("coupons.json")
 NOTICES_FILE = _data_file("notices.json")
+API_KEYS_FILE = _data_file("api_keys.json")
+API_ORDERS_FILE = _data_file("api_orders.json")
 TEAMS_DIR = os.path.join(DATA_DIR, "teams")
 _SRC_TEAMS_DIR = os.path.join(CURRENT_DIR, "teams")
 if os.path.isdir(_SRC_TEAMS_DIR) and not os.path.isdir(TEAMS_DIR):
@@ -4662,6 +4664,422 @@ async def api_fund_fg_qr(request):
         return aiohttp.web.json_response({"ok": False, "error": "Could not load QR"}, status=404)
 
 
+# ==================== RESELLER API (API KEYS) ====================
+API_REGIONS = ["BD", "IND", "ID", "ME", "PK", "VN", "TH", "BR", "NA"]
+
+def load_api_keys() -> dict:
+    if not os.path.exists(API_KEYS_FILE):
+        return {"enabled": True, "keys": {}}
+    try:
+        with open(API_KEYS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {"enabled": True, "keys": {}}
+    if not isinstance(data, dict):
+        return {"enabled": True, "keys": {}}
+    data.setdefault("enabled", True)
+    if not isinstance(data.get("keys"), dict):
+        data["keys"] = {}
+    return data
+
+
+def save_api_keys(data: dict):
+    with open(API_KEYS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
+def load_api_orders() -> list:
+    if not os.path.exists(API_ORDERS_FILE):
+        return []
+    try:
+        with open(API_ORDERS_FILE, "r", encoding="utf-8") as f:
+            rows = json.load(f)
+        return rows if isinstance(rows, list) else []
+    except Exception:
+        return []
+
+
+def save_api_orders(rows: list):
+    with open(API_ORDERS_FILE, "w", encoding="utf-8") as f:
+        json.dump(rows[-500:], f, indent=2)
+
+
+def _mask_key(key: str) -> str:
+    k = str(key or "")
+    return (k[:10] + "..." + k[-4:]) if len(k) > 16 else k
+
+
+def _api_err(msg: str, status: int = 400):
+    return aiohttp.web.json_response({"ok": False, "error": msg}, status=status)
+
+
+def _api_auth(request):
+    """Read the API key from the X-API-Key header or a Bearer token."""
+    raw = str(request.headers.get("X-API-Key") or "").strip()
+    if not raw:
+        auth = str(request.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            raw = auth[7:].strip()
+    if not raw:
+        return None, _api_err("Missing API key. Send the X-API-Key header.", 401)
+    data = load_api_keys()
+    if not data.get("enabled", True):
+        return None, _api_err("API is turned off by the admin.", 403)
+    rec = data["keys"].get(raw)
+    if not rec or not rec.get("active", True):
+        return None, _api_err("Invalid or revoked API key.", 401)
+    username = str(rec.get("username") or "").strip().lower()
+    users = load_users()
+    if username not in users:
+        return None, _api_err("The account for this key no longer exists.", 401)
+    try:
+        rec["calls"] = int(rec.get("calls") or 0) + 1
+        rec["last_used"] = time.time()
+        save_api_keys(data)
+    except Exception:
+        pass
+    return {"key": raw, "rec": rec, "username": username, "user": users[username]}, None
+
+
+def _public_order(o: dict, with_accounts: bool = True) -> dict:
+    out = {
+        "id": o.get("id"),
+        "status": o.get("status"),
+        "region": o.get("region"),
+        "clan_id": o.get("clan_id"),
+        "count": o.get("count"),
+        "credits": o.get("credits"),
+        "created": o.get("created"),
+        "finished": o.get("finished"),
+        "error": o.get("error") or "",
+    }
+    if with_accounts:
+        out["accounts"] = o.get("accounts") or []
+    return out
+
+
+async def _api_run_order(oid: str):
+    """Make the accounts for one API order, or give the credits back."""
+    rows = load_api_orders()
+    order = next((o for o in rows if o.get("id") == oid), None)
+    if not order:
+        return
+    accounts = []
+    try:
+        accounts = await create_four_accounts(
+            order["region"], order["clan_id"], int(order["count"]),
+            "NXKHIL", owner_username=order["username"],
+        )
+    except Exception as exc:
+        bot_state.log(f"[API] Launch error for {order.get('username')}: {exc}", "error")
+    rows = load_api_orders()
+    order = next((o for o in rows if o.get("id") == oid), None)
+    if not order:
+        return
+    if accounts:
+        order["status"] = "done"
+        order["finished"] = time.time()
+        order["accounts"] = [
+            {
+                "uid": str(a.get("uid") or ""),
+                "password": str(a.get("password") or ""),
+                "nickname": str(a.get("nickname") or a.get("name") or ""),
+            }
+            for a in accounts
+        ]
+        bot_state.log(
+            f"[API] Order {oid} ready: {len(accounts)} bots for {order['username']}", "success"
+        )
+    else:
+        refund = int(order.get("count") or 0)
+        _fund_grant_credits(order["username"], refund)
+        order["status"] = "failed"
+        order["finished"] = time.time()
+        order["refunded"] = True
+        order["error"] = "Could not make the accounts. Credits were refunded."
+        bot_state.log(
+            f"[API] Order {oid} failed, {refund} credits refunded to {order['username']}", "warn"
+        )
+    save_api_orders(rows)
+
+
+async def api_v1_ping(request):
+    return aiohttp.web.json_response({
+        "ok": True,
+        "service": "NXKHIL Reseller API",
+        "version": "v1",
+        "time": int(time.time()),
+    })
+
+
+async def api_v1_me(request):
+    auth, err = _api_auth(request)
+    if err is not None:
+        return err
+    user = auth["user"]
+    st = load_fund()["settings"]
+    rate = _user_rate(user, st)
+    return aiohttp.web.json_response({
+        "ok": True,
+        "username": auth["username"],
+        "credits": round(float(user.get("credits") or 0), 2),
+        "price_per_credit": rate,
+        "price_per_bot": rate,
+        "currency": "INR",
+        "key_label": auth["rec"].get("label") or "",
+        "min_deposit": _fund_min_amount(st),
+    })
+
+
+async def api_v1_plans(request):
+    auth, err = _api_auth(request)
+    if err is not None:
+        return err
+    st = load_fund()["settings"]
+    rate = _user_rate(auth["user"], st)
+    return aiohttp.web.json_response({
+        "ok": True,
+        "currency": "INR",
+        "price_per_credit": rate,
+        "min_deposit": _fund_min_amount(st),
+        "packs": [
+            {"credits": c, "price": round(rate * c, 2), "bots": c}
+            for c in (4, 8, 20, 40)
+        ],
+        "regions": API_REGIONS,
+        "limits": {"max_bots_per_order": 4, "max_running_orders": 1},
+        "note": "1 bot = 1 credit. Credits are taken from your account before the launch.",
+    })
+
+
+async def api_v1_launch(request):
+    auth, err = _api_auth(request)
+    if err is not None:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return _api_err("Send a JSON body.")
+    if not isinstance(body, dict):
+        return _api_err("Send a JSON object.")
+    region = str(body.get("region") or "BD").strip().upper()
+    if region not in API_REGIONS:
+        return _api_err("Unknown region. Use one of: " + ", ".join(API_REGIONS))
+    clan_id = str(body.get("clan_id") or body.get("clan") or body.get("guild_id") or "").strip()
+    if not clan_id:
+        return _api_err("clan_id is required.")
+    try:
+        count = int(body.get("count") or 4)
+    except (TypeError, ValueError):
+        return _api_err("count must be a number from 1 to 4.")
+    count = max(1, min(4, count))
+    if bot_state.creating:
+        return _api_err("Another launch is running. Try again in a moment.", 429)
+    username = auth["username"]
+    users = load_users()
+    user = users.get(username)
+    if not user:
+        return _api_err("Account not found.", 401)
+    balance = float(user.get("credits") or 0)
+    if balance < count:
+        return _api_err(
+            f"Not enough credits. Need {count}, have {round(balance, 2)}. Add funds first.", 402
+        )
+    user["credits"] = round(balance - count, 2)
+    user.setdefault("guilds", []).append({
+        "guild_id": clan_id,
+        "clan_id": clan_id,
+        "count": count,
+        "region": region,
+        "at": time.time(),
+        "source": "api",
+    })
+    save_users(users)
+    order = {
+        "id": "ord_" + secrets.token_hex(5),
+        "username": username,
+        "key": _mask_key(auth["key"]),
+        "label": auth["rec"].get("label") or "",
+        "region": region,
+        "clan_id": clan_id,
+        "count": count,
+        "credits": count,
+        "status": "running",
+        "created": time.time(),
+        "finished": 0,
+        "error": "",
+        "accounts": [],
+    }
+    rows = load_api_orders()
+    rows.append(order)
+    save_api_orders(rows)
+    bot_state.log(f"[API] {username} started order {order['id']} ({count} bots, {region}, clan {clan_id})", "info")
+    asyncio.create_task(_api_run_order(order["id"]))
+    return aiohttp.web.json_response({
+        "ok": True,
+        "order": _public_order(order, with_accounts=False),
+        "credits_left": user["credits"],
+        "poll": "/api/v1/orders/" + order["id"],
+    })
+
+
+async def api_v1_orders(request):
+    auth, err = _api_auth(request)
+    if err is not None:
+        return err
+    rows = [o for o in load_api_orders() if o.get("username") == auth["username"]]
+    rows.sort(key=lambda o: o.get("created", 0), reverse=True)
+    return aiohttp.web.json_response({
+        "ok": True,
+        "orders": [_public_order(o) for o in rows[:20]],
+    })
+
+
+async def api_v1_order(request):
+    auth, err = _api_auth(request)
+    if err is not None:
+        return err
+    oid = str(request.match_info.get("oid") or "").strip()
+    rows = [o for o in load_api_orders()
+            if o.get("id") == oid and o.get("username") == auth["username"]]
+    if not rows:
+        return _api_err("Order not found.", 404)
+    return aiohttp.web.json_response({"ok": True, "order": _public_order(rows[0])})
+
+
+async def api_user_api_keys(request):
+    """One user makes and lists their own reseller API keys."""
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Login required"}, status=401)
+    data = load_api_keys()
+    mine = [(k, v) for k, v in data["keys"].items()
+            if str(v.get("username") or "") == s["username"]]
+    if request.method == "POST":
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        label = str(body.get("label") or "").strip()[:40] or "My website"
+        if len(mine) >= 5:
+            return aiohttp.web.json_response({"ok": False, "error": "You already have 5 keys. Delete one first."})
+        key = "nxk_" + secrets.token_hex(20)
+        data["keys"][key] = {
+            "username": s["username"],
+            "label": label,
+            "created": time.time(),
+            "active": True,
+            "calls": 0,
+            "last_used": 0,
+        }
+        save_api_keys(data)
+        bot_state.log(f"[API] {s['username']} made a new API key ({label})", "info")
+        mine = [(k, v) for k, v in data["keys"].items()
+                if str(v.get("username") or "") == s["username"]]
+    out = []
+    for k, v in mine:
+        out.append({
+            "key": k,
+            "label": v.get("label") or "",
+            "created": v.get("created") or 0,
+            "calls": int(v.get("calls") or 0),
+            "last_used": v.get("last_used") or 0,
+            "active": bool(v.get("active", True)),
+        })
+    out.sort(key=lambda x: x.get("created", 0), reverse=True)
+    return aiohttp.web.json_response({"ok": True, "keys": out, "enabled": bool(data.get("enabled", True))})
+
+
+async def api_user_api_key_delete(request):
+    s = _current_user(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Login required"}, status=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    key = str(body.get("key") or "").strip()
+    data = load_api_keys()
+    rec = data["keys"].get(key)
+    if not rec or str(rec.get("username") or "") != s["username"]:
+        return aiohttp.web.json_response({"ok": False, "error": "Key not found"})
+    del data["keys"][key]
+    save_api_keys(data)
+    return aiohttp.web.json_response({"ok": True})
+
+
+async def api_admin_api_keys(request):
+    """Admin: see every reseller key, revoke one, or turn the API off."""
+    s = _current_user(request)
+    if not s or not s.get("is_admin"):
+        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
+    data = load_api_keys()
+    if request.method == "POST":
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if "enabled" in body:
+            data["enabled"] = bool(body.get("enabled"))
+            bot_state.log(f"[API] Admin turned the API {'ON' if data['enabled'] else 'OFF'}", "warn")
+        action = str(body.get("action") or "").strip().lower()
+        key = str(body.get("key") or "").strip()
+        if action and key:
+            rec = data["keys"].get(key)
+            if not rec:
+                return aiohttp.web.json_response({"ok": False, "error": "Key not found"})
+            if action == "revoke":
+                rec["active"] = False
+                bot_state.log(f"[API] Admin revoked key {_mask_key(key)}", "warn")
+            elif action == "activate":
+                rec["active"] = True
+            elif action == "delete":
+                del data["keys"][key]
+            else:
+                return aiohttp.web.json_response({"ok": False, "error": "Unknown action"})
+        save_api_keys(data)
+    rows = []
+    for k, v in data["keys"].items():
+        rows.append({
+            "key": _mask_key(k),
+            "full_key": k,
+            "username": v.get("username") or "",
+            "label": v.get("label") or "",
+            "calls": int(v.get("calls") or 0),
+            "created": v.get("created") or 0,
+            "last_used": v.get("last_used") or 0,
+            "active": bool(v.get("active", True)),
+        })
+    rows.sort(key=lambda x: x.get("created", 0), reverse=True)
+    orders = load_api_orders()
+    return aiohttp.web.json_response({
+        "ok": True,
+        "enabled": bool(data.get("enabled", True)),
+        "keys": rows,
+        "orders_total": len(orders),
+        "orders_running": len([o for o in orders if o.get("status") == "running"]),
+    })
+
+
+@aiohttp.web.middleware
+async def _api_cors_middleware(request, handler):
+    """Reseller sites call this API from a browser, so allow CORS on /api/v1."""
+    if not request.path.startswith("/api/v1/"):
+        return await handler(request)
+    if request.method == "OPTIONS":
+        resp = aiohttp.web.Response(status=204)
+    else:
+        try:
+            resp = await handler(request)
+        except aiohttp.web.HTTPException as exc:
+            resp = exc
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-API-Key, Authorization"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Max-Age"] = "86400"
+    return resp
+
+
 async def api_admin_bot_settings(request):
     """Save the Telegram bot token / admin IDs and show the live bot status."""
     s = _current_user(request)
@@ -4709,7 +5127,7 @@ async def _stop_telegram_bot(app):
 
 
 def create_web_app() -> aiohttp.web.Application:
-    app = aiohttp.web.Application()
+    app = aiohttp.web.Application(middlewares=[_api_cors_middleware])
     _backfill_team_owners()
     app.on_startup.append(_start_telegram_bot)
     app.on_cleanup.append(_stop_telegram_bot)
@@ -4790,6 +5208,20 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_post("/api/admin/fund/settings", api_admin_fund_settings)
     app.router.add_get("/api/admin/bot/settings", api_admin_bot_settings)
     app.router.add_post("/api/admin/bot/settings", api_admin_bot_settings)
+
+    # Reseller API (API key auth, CORS open)
+    app.router.add_get("/api/v1/ping", api_v1_ping)
+    app.router.add_get("/api/v1/me", api_v1_me)
+    app.router.add_get("/api/v1/plans", api_v1_plans)
+    app.router.add_post("/api/v1/launch", api_v1_launch)
+    app.router.add_get("/api/v1/orders", api_v1_orders)
+    app.router.add_get("/api/v1/orders/{oid}", api_v1_order)
+    app.router.add_route("OPTIONS", "/api/v1/{tail:.*}", api_v1_ping)
+    app.router.add_get("/api/user/api/keys", api_user_api_keys)
+    app.router.add_post("/api/user/api/keys", api_user_api_keys)
+    app.router.add_post("/api/user/api/keys/delete", api_user_api_key_delete)
+    app.router.add_get("/api/admin/api/keys", api_admin_api_keys)
+    app.router.add_post("/api/admin/api/keys", api_admin_api_keys)
 
     return app
 
