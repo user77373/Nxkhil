@@ -15,6 +15,7 @@ import os
 import random
 import re
 import secrets
+import shutil
 import socket
 import ssl
 import string
@@ -77,15 +78,39 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_HOST = "0.0.0.0"
 WEB_PORT = int(os.environ.get("PORT", 25573))
 
-ACCOUNTS_FILE = os.path.join(CURRENT_DIR, "accounts.json")
-TOKEN_CACHE_FILE = os.path.join(CURRENT_DIR, "token_cache.json")
-DEVICES_FILE = os.path.join(CURRENT_DIR, "devices.json")
-GLORY_FILE = os.path.join(CURRENT_DIR, "glory.json")
-CLAN_HISTORY_FILE = os.path.join(CURRENT_DIR, "clan_history.json")
-USERS_FILE = os.path.join(CURRENT_DIR, "users.json")
-COUPONS_FILE = os.path.join(CURRENT_DIR, "coupons.json")
-NOTICES_FILE = os.path.join(CURRENT_DIR, "notices.json")
-TEAMS_DIR = os.path.join(CURRENT_DIR, "teams")
+# Data folder: use the Railway volume when it is mounted, so accounts and
+# users survive a new deploy.
+DATA_DIR = os.environ.get("DATA_DIR") or ("/data" if os.path.isdir("/data") else CURRENT_DIR)
+os.makedirs(DATA_DIR, exist_ok=True)
+
+
+def _data_file(name: str) -> str:
+    """Return the data path, seeded from the repo copy on first run."""
+    dst = os.path.join(DATA_DIR, name)
+    src = os.path.join(CURRENT_DIR, name)
+    if not os.path.exists(dst) and os.path.exists(src):
+        try:
+            shutil.copyfile(src, dst)
+        except Exception:
+            pass
+    return dst
+
+
+ACCOUNTS_FILE = _data_file("accounts.json")
+TOKEN_CACHE_FILE = _data_file("token_cache.json")
+DEVICES_FILE = _data_file("devices.json")
+GLORY_FILE = _data_file("glory.json")
+CLAN_HISTORY_FILE = _data_file("clan_history.json")
+USERS_FILE = _data_file("users.json")
+COUPONS_FILE = _data_file("coupons.json")
+NOTICES_FILE = _data_file("notices.json")
+TEAMS_DIR = os.path.join(DATA_DIR, "teams")
+_SRC_TEAMS_DIR = os.path.join(CURRENT_DIR, "teams")
+if os.path.isdir(_SRC_TEAMS_DIR) and not os.path.isdir(TEAMS_DIR):
+    try:
+        shutil.copytree(_SRC_TEAMS_DIR, TEAMS_DIR)
+    except Exception:
+        pass
 TEMPLATES_DIR = os.path.join(CURRENT_DIR, "templates")
 ASSETS_DIR = os.path.join(CURRENT_DIR, "assets")
 
