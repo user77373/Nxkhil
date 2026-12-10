@@ -442,6 +442,14 @@ button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba
                 <div class="field" style="margin:0"><label>Payee name</label><input id="fs-payee" type="text" value="NXKHIL GLORY"></div>
                 <div class="field" style="margin:0"><label>Note for users</label><input id="fs-note" type="text" placeholder="Pay then send UTR"></div>
             </div>
+            <div class="eng-grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
+                <div class="field" style="margin:0"><label>FamGateway API key (automatic UPI)</label><input id="fs-fg-api" type="password" placeholder="Paste the FamGateway API key" autocomplete="off"></div>
+                <div class="field" style="margin:0"><label>FamGateway URL</label><input id="fs-fg-url" type="text" value="https://famgateway.in"></div>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:#a9a79b;cursor:pointer">
+                <input id="fs-fg-enabled" type="checkbox" checked style="width:16px;height:16px">
+                <span>Automatic payment ON (credits are added after FamGateway confirms the payment)</span>
+            </label>
             <div class="msg" id="fs-msg"></div>
         </div>
         <div class="scroll" id="fund-box"><div class="empty"><i class="fa-solid fa-wallet"></i>Loading...</div></div>
@@ -815,10 +823,21 @@ async function loadFundSettings(){
         document.getElementById("fs-upi").value = st.upi_id || "";
         document.getElementById("fs-payee").value = st.payee || "NXKHIL GLORY";
         document.getElementById("fs-note").value = st.note || "";
+        document.getElementById("fs-fg-api").value = st.famgateway_api || "";
+        document.getElementById("fs-fg-url").value = st.famgateway_url || "https://famgateway.in";
+        document.getElementById("fs-fg-enabled").checked = st.famgateway_enabled !== false;
         const box = document.getElementById("fund-box");
         const reqs = d.requests || [];
-        if(!reqs.length){ box.innerHTML = '<div class="empty"><i class="fa-solid fa-wallet"></i>No fund requests yet</div>'; return; }
-        box.innerHTML = reqs.map(x => {
+        const orders = d.orders || [];
+        const orderRows = orders.map(o => {
+            const col = o.status === "paid" ? "rgba(126,226,155,.55)" : (o.status === "expired" || o.status === "failed") ? "rgba(239,154,154,.5)" : "rgba(236,208,132,.5)";
+            const dt = o.created ? new Date(o.created*1000).toLocaleString() : "";
+            return `<div style="padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.06);border-left:2px solid ${col}">
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(o.username)}</b><span style="font-family:JetBrains Mono,monospace;font-size:11px;color:${o.status==='paid'?'#9fdfae':(o.status==='expired'||o.status==='failed')?'#e7aaa0':'#ecd084'}">${esc(o.status)}</span></div>
+                <div style="font-size:11.5px;color:#a9a79b;margin-top:3px">Auto UPI \u00b7 ${o.credits} credits \u00b7 \u20b9${o.amount} \u00b7 ${esc(o.order_id)}<br>${esc(dt)}</div></div>`;
+        }).join("");
+        if(!reqs.length && !orderRows){ box.innerHTML = '<div class="empty"><i class="fa-solid fa-wallet"></i>No fund requests yet</div>'; return; }
+        box.innerHTML = orderRows + reqs.map(x => {
             const col = x.status === "approved" ? "rgba(126,226,155,.55)" : x.status === "rejected" ? "rgba(239,154,154,.5)" : "rgba(236,208,132,.5)";
             const dt = x.created ? new Date(x.created*1000).toLocaleString() : "";
             const acts = x.status === "pending"
@@ -837,7 +856,10 @@ async function saveFundSettings(){
         price: parseInt(document.getElementById("fs-price").value,10) || 50,
         upi_id: document.getElementById("fs-upi").value.trim(),
         payee: document.getElementById("fs-payee").value.trim() || "NXKHIL GLORY",
-        note: document.getElementById("fs-note").value.trim()
+        note: document.getElementById("fs-note").value.trim(),
+        famgateway_api: document.getElementById("fs-fg-api").value.trim(),
+        famgateway_url: document.getElementById("fs-fg-url").value.trim() || "https://famgateway.in",
+        famgateway_enabled: document.getElementById("fs-fg-enabled").checked
     };
     const msg = document.getElementById("fs-msg");
     msg.className = "msg";

@@ -507,6 +507,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
             <button class="modal-close" onclick="closeFundModal()"><i class="fa-solid fa-xmark"></i></button></div>
         <div class="fund-plan" id="fund-plan">Loading…</div>
         <div class="fund-note" id="fund-note"></div>
+        <div id="fund-fg-wrap" style="margin:12px 0;display:none">
+            <button class="launch-btn" type="button" id="fund-fg-btn" onclick="startFamGateway()"><i class="fa-solid fa-bolt"></i><span id="fund-fg-text">Pay now (credits come automatically)</span></button>
+            <div id="fund-fg-msg" class="msg"></div>
+        </div>
+        <div class="fund-list-title" id="fund-manual-title" style="display:none">Or pay by UPI and send the UTR</div>
         <div class="field" style="margin:12px 0"><label>UPI ID (FamPay / any UPI app)</label>
             <div style="display:flex;gap:8px">
                 <input id="fund-upi" type="text" readonly placeholder="Not set by admin">
@@ -1865,6 +1870,14 @@ function renderFundInfo(d){
     if(sub) sub.innerHTML = `<span><b>${st.credits} credits</b> \u20b9${st.price}</span><span>UPI / FamPay</span>`;
     const note = document.getElementById("fund-note");
     if(note) note.innerText = st.note || "";
+    const fg = d.famgateway || {};
+    const fgOn = !!(fg.enabled && fg.ready);
+    const fgWrap = document.getElementById("fund-fg-wrap");
+    if(fgWrap) fgWrap.style.display = fgOn ? "block" : "none";
+    const manualTitle = document.getElementById("fund-manual-title");
+    if(manualTitle) manualTitle.style.display = fgOn ? "block" : "none";
+    const fgText = document.getElementById("fund-fg-text");
+    if(fgText) fgText.innerText = `Pay \u20b9${st.price} \u00b7 get ${st.credits} credits`;
     const upi = document.getElementById("fund-upi");
     if(upi) upi.value = st.upi_id || "";
     const pay = document.getElementById("fund-pay-link");
@@ -1918,6 +1931,47 @@ async function submitFundRequest(){
         } else { msg.className = "msg err"; msg.innerText = "❌ " + (d.error || "Failed"); }
     }catch(e){ toast("Network error", "error"); }
 }
+
+// FamGateway automatic payment
+let _fgTimer = null;
+function stopFgTimer(){ if(_fgTimer){ clearInterval(_fgTimer); _fgTimer = null; } }
+async function startFamGateway(){
+    const msg = document.getElementById("fund-fg-msg");
+    if(msg){ msg.className = "msg"; msg.innerText = "Creating payment order..."; }
+    stopFgTimer();
+    try{
+        const r = await fetch("/api/fund/famgateway/create", {method:"POST"});
+        const d = await r.json();
+        if(!d.ok){ if(msg){ msg.className="msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); } return; }
+        const url = d.checkout_url || d.qr_url || "";
+        if(url) window.open(url, "_blank");
+        if(msg){ msg.className="msg"; msg.innerText = "Payment page opened. After you pay, credits are added here automatically."; }
+        pollFamGateway(d.order_id);
+    }catch(e){ if(msg){ msg.className="msg err"; msg.innerText = "Network error"; } }
+}
+function pollFamGateway(orderId){
+    stopFgTimer();
+    let tries = 0;
+    const msg = document.getElementById("fund-fg-msg");
+    _fgTimer = setInterval(async ()=>{
+        tries++;
+        if(tries > 60){ stopFgTimer(); if(msg){ msg.className="msg err"; msg.innerText = "Not confirmed yet. Open Add Fund again to check."; } return; }
+        try{
+            const r = await fetch("/api/fund/famgateway/status?order_id=" + encodeURIComponent(orderId));
+            const d = await r.json();
+            if(d.status === "paid"){
+                stopFgTimer();
+                if(msg){ msg.className="msg ok"; msg.innerText = `\u2705 Payment done. ${d.credits} credits added. Balance ${d.balance}.`; }
+                toast(`+${d.credits} credits added`, "success");
+                loadMe(); loadFundInfo();
+            } else if(d.status === "expired" || d.status === "failed"){
+                stopFgTimer();
+                if(msg){ msg.className="msg err"; msg.innerText = "Payment was not completed. Try again."; }
+            }
+        }catch(e){}
+    }, 5000);
+}
+function closeFundModal(){ stopFgTimer(); document.getElementById("fund-modal").classList.remove("active"); }
 
 // Notice system
 function contactTelegram(){
