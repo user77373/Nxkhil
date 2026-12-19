@@ -64,8 +64,51 @@ DEVICE_POOL = [
 ]
 
 
+# Free Fire India (FFI) is a separate app (com.garena.game.ffi). The global
+# Free Fire client gets BR_FFI_BLOCKED_IND_REGION_LOGIN for IND accounts.
+# These are the FFI OB56 profile values; with them IND logins work again.
+FFI_PROFILE = {
+    "app_dir": "/data/app/~~OlJmIW-Yzl-44x2WnJP4Nw==/com.garena.game.ffi-_eDk_pQQMiFk1YUeqwJBvQ==",
+    "pkg_name": "com.garena.game.ffi",
+    "model": "samsung SM-A155F",
+    "os_version": "Android OS 14 / API-34 (UP1A.231005.007/E156BXXS6AYD4)",
+    "cpu_details": "ARM64 FP ASIMD AES | 2200 | 8",
+    "screen_w": 2340,
+    "screen_h": 1080,
+    "dpi": "295",
+    "mem_field_16": 5586,
+    "gpu_renderer": "Mali-G57 MC2",
+    "gpu_version": "OpenGL ES 3.2 v1.r38p1",
+    "carrier": "airtel",
+    "net_type": "CarrierDataNetwork",
+    "client_version_code": "2019121489",
+    "memory_sig_94": "KqsHT54jON6bxITmlrRyOrXWBqKqZ4BoqPzT/mhtriAfRt2dt7gC8pnAJfj11alcEUA5sD8BshSYQhxXT9RFmU6YzcI1FKK4MwxJcF4+kvelPD1H",
+    "storage_95": 111207,
+    "hotfix_106": "https://dl-tata.freefireind.in/live/ABHotUpdates/|https://core-tata.freefireind.in/live/ABHotUpdates/|dff941d41e6e3a9e76f05ed71fdc8d87",
+    "hotfix_hash_107": "1.763c4ba554933976",
+    "mem_60": 108009,
+    "mem_61": 3859,
+    "mem_62": 5023,
+    "mem_64": 3987,
+    "mem_65": 108009,
+    "mem_66": 3987,
+    "mem_67": 108009,
+    "field_70": 4,
+    "field_104": 11921,
+    "lib_field_73": 3,
+    "lib_field_76": 3,
+    "cpu_arch_field_81": "64",
+}
+
+
 def _region_lang(region: str) -> str:
     return _gen.Config.REGION_LANG.get(str(region or "BD").upper(), "en")
+
+
+def _is_ffi(region: str, dev: dict) -> bool:
+    if isinstance(dev, dict) and dev.get("ffi"):
+        return True
+    return str(region or "").upper() == "IND"
 
 
 def _default_server_url(region: str) -> str:
@@ -113,8 +156,30 @@ def _lookup_device(*keys: str) -> dict:
 
 
 def _new_device(region: str) -> dict:
+    reg = str(region or "BD").upper()
+    pool = REGION_IPS.get(reg, REGION_IPS["BD"])
+    if reg == "IND":
+        p = FFI_PROFILE
+        return {
+            "ffi": True,
+            "unique_device_id": f"Google|{uuid.uuid4()}",
+            "client_ip": random.choice(pool),
+            "brand": "samsung",
+            "model": p["model"],
+            "system_software": p["os_version"],
+            "gpu_renderer": p["gpu_renderer"],
+            "gpu_version": p["gpu_version"],
+            "screen_width": p["screen_w"],
+            "screen_height": p["screen_h"],
+            "screen_dpi": p["dpi"],
+            "memory": p["mem_field_16"],
+            "processor_details": p["cpu_details"],
+            "package_dir": p["app_dir"].split("/")[-1],
+            "app_dir": p["app_dir"],
+            "package_name": p["pkg_name"],
+            "library_token": _gen._ff_md5(),
+        }
     brand, model, gpu, os_ver, sw, sh, dpi, mem, proc = random.choice(DEVICE_POOL)
-    pool = REGION_IPS.get(str(region or "BD").upper(), REGION_IPS["BD"])
     return {
         "unique_device_id": f"Google|{uuid.uuid4()}",
         "client_ip": random.choice(pool),
@@ -153,10 +218,47 @@ def _complete_device(dev: dict, region: str, client_ip=None, device_id=None, dev
     return out
 
 
+def _build_ffi_login_fields(access_token, open_id, platform, region, dev: dict) -> dict:
+    p = FFI_PROFILE
+    C = _gen.Config
+    reg = str(region or "IND").upper()
+    lib_token = dev.get("library_token") or _gen._ff_md5()
+    app_dir = dev.get("app_dir") or ("/data/app/" + p["app_dir"].split("/data/app/")[-1])
+    return {
+        3: str(int(time.time())), 4: "free fire", 5: 1, 7: C.FF_CLIENT_VERSION,
+        8: dev.get("system_software") or p["os_version"], 9: "Handheld",
+        10: p["carrier"], 11: p["net_type"],
+        12: int(dev.get("screen_width") or p["screen_w"]),
+        13: int(dev.get("screen_height") or p["screen_h"]),
+        14: str(dev.get("screen_dpi") or p["dpi"]),
+        15: dev.get("processor_details") or p["cpu_details"],
+        16: int(dev.get("memory") or p["mem_field_16"]),
+        17: dev.get("gpu_renderer") or p["gpu_renderer"],
+        18: dev.get("gpu_version") or p["gpu_version"],
+        19: dev.get("unique_device_id") or f"Google|{uuid.uuid4()}",
+        20: dev.get("client_ip") or "27.59.76.116",
+        21: _region_lang("IND"), 22: str(open_id), 23: str(platform),
+        24: "Handheld", 25: dev.get("model") or p["model"],
+        26: reg, 29: str(access_token), 30: 1, 41: p["carrier"], 42: p["net_type"],
+        57: C.FF_ENGINE_HASH, 60: p["mem_60"], 61: p["mem_61"], 62: p["mem_62"],
+        63: p["mem_62"], 64: p["mem_64"], 65: p["mem_65"], 66: p["mem_66"], 67: p["mem_67"],
+        70: p["field_70"], 73: p["lib_field_73"], 74: app_dir + "/lib/arm64",
+        75: lib_token, 76: p["lib_field_76"],
+        77: f"{lib_token}|{app_dir}/base.apk", 78: 6, 79: 1, 81: p["cpu_arch_field_81"],
+        83: p["client_version_code"], 85: 3, 86: "OpenGLES3", 87: 3071, 88: 4,
+        92: 9329, 93: "3rd_party", 94: p["memory_sig_94"], 95: p["storage_95"],
+        96: C.FF_EXTRA_JSON, 97: 1, 98: 0, 99: str(platform), 100: str(platform),
+        102: C.FF_UNKNOWN_102, 104: p["field_104"], 105: 1,
+        106: p["hotfix_106"], 107: p["hotfix_hash_107"],
+    }
+
+
 def _build_login_fields(access_token, open_id, platform, region, dev: dict) -> dict:
     """OB56 MajorLogin fields, same contract as gen.build_ff_login_fields()."""
     C = _gen.Config
     reg = str(region or "BD").upper()
+    if _is_ffi(reg, dev):
+        return _build_ffi_login_fields(access_token, open_id, platform, reg, dev)
     pkg_dir = dev.get("package_dir") or _gen._ff_pkg_dir()
     lib_token = dev.get("library_token") or _gen._ff_md5()
     return {
