@@ -1522,18 +1522,12 @@ def _gg_payload(access_token, open_id, platform, version, lang_code, region, dev
     """Use the guest_generator OB56 wrapper payload (same recipe the account generator uses)."""
     from guest_generator import build_login_and_data_payloads as _gg_build
     dev = dev if isinstance(dev, dict) else {}
-    dev_prof = {
-        'model': dev.get('model'),
-        'system_software': dev.get('system_software'),
-        'gpu_renderer': dev.get('gpu_renderer'),
-        'gpu_version': dev.get('gpu_version'),
-    }
     enc_ml, enc_ld = _gg_build(
         access_token, open_id, platform, version,
         lang_code=lang_code or 'en', region=region or 'BD',
         client_ip=dev.get('client_ip') or None,
         device_id=dev.get('unique_device_id') or None,
-        device_profile=dev_prof,
+        device_profile=dev,
     )
     return bytes(enc_ml), bytes(enc_ld)
 
@@ -5578,16 +5572,10 @@ async def process_account_uid_pass(uid, password, region_hint=None):
         eff_srv_url = _normalize_server_url(mresp.url, eff_region)
         try:
             from guest_generator import build_login_and_data_payloads as _gg_build
-            _dp = {
-                'model': dev.get('model'),
-                'system_software': dev.get('system_software'),
-                'gpu_renderer': dev.get('gpu_renderer'),
-                'gpu_version': dev.get('gpu_version'),
-            }
             _, _gl_p = _gg_build(at, oid, str(pf), eff_cv, lang_code=lang_hint, region=region_hint,
                                   client_ip=dev.get('client_ip') or None,
                                   device_id=dev.get('unique_device_id') or None,
-                                  device_profile=_dp, jwt_token=mresp.token)
+                                  device_profile=dev, jwt_token=mresp.token)
             lpd_gl = bytes(_gl_p)
         except Exception as _e:
             print_error(f'[LOGIN-DBG] {uid} gl payload rebuild failed: {_e}')
