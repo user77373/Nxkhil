@@ -4278,6 +4278,7 @@ async def functional_battle_royale(addrs, starter_packet, account_region, client
                     wait_log_at = time.time()
                 try:
                     await asyncio.wait_for(peers_ev.wait(), timeout=0.04 if is_leader else 0.08)
+                    await asyncio.sleep(0.05)
                 except asyncio.TimeoutError:
                     pass
             if not _team_active['flag'] or ts.get('epoch') != my_epoch:
@@ -4472,6 +4473,7 @@ async def functional_battle_royale(addrs, starter_packet, account_region, client
                         print_info(f'[SQUAD] Sent invites -> {cnt}/{TEAM_SIZE} joined (cycle #{cycle})')
                     try:
                         await asyncio.wait_for(ready_ev.wait(), timeout=TEAM_INVITE_CYCLE_WAIT)
+                        await asyncio.sleep(0.05)
                     except asyncio.TimeoutError:
                         pass
                     if heartbeat_stop.is_set():
@@ -4716,6 +4718,7 @@ async def functional_battle_royale(addrs, starter_packet, account_region, client
                         if _cev is not None:
                             try:
                                 await asyncio.wait_for(_cev.wait(), timeout=0.2)
+                                await asyncio.sleep(0.1)
                             except asyncio.TimeoutError:
                                 pass
                         else:
