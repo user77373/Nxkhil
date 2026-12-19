@@ -5546,6 +5546,7 @@ async def process_account_uid_pass(uid, password, region_hint=None):
         if tg == 'BANNED':
             return 'BANNED'
         if not tg:
+            print_error(f'[LOGIN-DBG] {uid} grant failed')
             return None
         oid, at, pf = tg
         dev = get_device_for_account(uid)
@@ -5557,16 +5558,34 @@ async def process_account_uid_pass(uid, password, region_hint=None):
         except Exception:
             lpd = await build_majorlogin_payload(oid, at, pf, eff_cv, dev, region=region_hint, client_version_code=eff_cvc)
         if not lpd:
+            print_error(f'[LOGIN-DBG] {uid} no payload')
             return None
         mresp = await send_majorlogin(lpd, eff_rel, su)
         if mresp == 'BANNED':
             return 'BANNED'
         if mresp is None:
+            print_error(f'[LOGIN-DBG] {uid} majorlogin parse failed')
             return None
         eff_region = mresp.region or region_hint or get_proto_field(None, 3, 'ID')
         eff_srv_url = _normalize_server_url(mresp.url, eff_region)
+        try:
+            from guest_generator import build_login_and_data_payloads as _gg_build
+            _dp = {
+                'model': dev.get('model'),
+                'system_software': dev.get('system_software'),
+                'gpu_renderer': dev.get('gpu_renderer'),
+                'gpu_version': dev.get('gpu_version'),
+            }
+            _, _gl_p = _gg_build(at, oid, str(pf), eff_cv, lang_code=lang_hint, region=region_hint,
+                                  client_ip=dev.get('client_ip') or None,
+                                  device_id=dev.get('unique_device_id') or None,
+                                  device_profile=_dp, jwt_token=mresp.token)
+            lpd_gl = bytes(_gl_p)
+        except Exception as _e:
+            print_error(f'[LOGIN-DBG] {uid} gl payload rebuild failed: {_e}')
         gl = await send_getlogin(lpd_gl or lpd, eff_srv_url, mresp.token, eff_rel)
         if gl is None:
+            print_error(f'[LOGIN-DBG] {uid} getlogindata failed url={eff_srv_url}')
             return None
         rp, dd = gl
         acc_id = str(mresp.account_id)
