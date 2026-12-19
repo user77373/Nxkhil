@@ -1518,8 +1518,31 @@ def _build_real_login_fields(access_token, open_id, platform, client_version, de
         f.update({8: 'Android OS 14 / API-34 (UP1A.231005.007/E135FXXSEEZE2)', 10: 'airtel', 12: 1672, 13: 750, 14: '338', 15: 'ARMv7 VFPv3 NEON | 2002 | 8', 16: 3702, 17: 'Mali-G52', 18: 'OpenGL ES 3.2 v1.r38p1-01bet0-mbs2v41_0.6d20ec041e51b2f2d25dfc265586ebe8', 25: 'samsung SM-E135F', 41: 'airtel', 60: 52037, 61: 5355, 62: 3723, 63: 3, 64: 5483, 65: 52037, 66: 5483, 67: 52037, 94: 'KqsHT3Yeqo3RLRl8efNiL3aL/1SHwlSrtK0DwNAqdkNBQz70TeVy+icaIwuR3UK4b65Uf3IG5xBFEv0uu+jQZI+rOYCmNCsXjJT4QcZaYgoaaUGG', 96: '{"cur_rate":null,"support_etc2":false}', 104: 53792, 106: 'https://dl-bs.ggpolarbear.com/live/ABHotUpdates/|https://core-bs.ggpolarbear.com/live/ABHotUpdates/|6a424c8e961f5b2ca2bb70259b5a2685', 107: '1.763c4ba554933976'})
     return f
 
+def _gg_payload(access_token, open_id, platform, version, lang_code, region, dev):
+    """Use the guest_generator OB56 wrapper payload (same recipe the account generator uses)."""
+    from guest_generator import build_login_and_data_payloads as _gg_build
+    dev = dev if isinstance(dev, dict) else {}
+    dev_prof = {
+        'model': dev.get('model'),
+        'system_software': dev.get('system_software'),
+        'gpu_renderer': dev.get('gpu_renderer'),
+        'gpu_version': dev.get('gpu_version'),
+    }
+    enc_ml, enc_ld = _gg_build(
+        access_token, open_id, platform, version,
+        lang_code=lang_code or 'en', region=region or 'BD',
+        client_ip=dev.get('client_ip') or None,
+        device_id=dev.get('unique_device_id') or None,
+        device_profile=dev_prof,
+    )
+    return bytes(enc_ml), bytes(enc_ld)
+
 async def get_payload(access_token, open_id, platform, version, lang_code='en', region='ID', uid_hint=None, client_version_code=None):
     dev = get_device_for_account(str(uid_hint or open_id))
+    try:
+        return _gg_payload(access_token, open_id, platform, version, lang_code, region, dev)
+    except Exception as e:
+        print_error(f'get_payload wrapper fallback: {e}')
     major_login = _build_real_login_fields(access_token, open_id, platform, version, dev=dev, lang_code=lang_code, region=region, client_version_code=client_version_code)
     get_login_data = dict(major_login)
     get_login_data[99] = '0'
@@ -1529,6 +1552,11 @@ async def get_payload(access_token, open_id, platform, version, lang_code='en', 
     return (bytes.fromhex(encrypt_aes(proto1)), bytes.fromhex(encrypt_aes(proto2)))
 
 async def build_majorlogin_payload(open_id, access_token, platform, client_version, dev, region='BD', client_version_code=None):
+    try:
+        enc_ml, _ = _gg_payload(access_token, open_id, platform, client_version, 'en', region, dev)
+        return enc_ml
+    except Exception:
+        pass
     try:
         f = _build_real_login_fields(access_token, open_id, platform, client_version, dev=dev, region=region, client_version_code=client_version_code)
         return encrypt_api_bytes(_pb_encode_ordered(f))
