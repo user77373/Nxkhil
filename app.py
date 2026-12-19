@@ -2210,6 +2210,9 @@ async def account_loop_guest(uid: str, password: str, region_override: Optional[
 
 # ==================== FOUR-ACCOUNT SQUAD CREATION ====================
 async def create_four_accounts(region: str, clan_id: str, count: int = 4, password_prefix: str = "NIKHIL", owner_username: Optional[str] = None):
+    # Garena currently blocks new IND-region logins (BR_FFI_BLOCKED_IND_REGION_LOGIN); use BD for new launches.
+    if str(region).upper() == "IND":
+        region = "BD"
     bot_state.creating = True
     bot_state.create_progress = []
     bot_state.create_meta = {
@@ -2803,6 +2806,8 @@ async def api_start_guild(request):
     guild_id = str(body.get("clan_id") or body.get("guild_id", "")).strip()
     count = max(1, min(4, int(body.get("count", 4))))
     region = str(body.get("region", "BD")).upper()
+    if region == "IND":
+        region = "BD"
     if not guild_id:
         return aiohttp.web.json_response({"ok": False, "error": "Guild / Clan ID is required"})
     if bot_state.creating:
