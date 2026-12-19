@@ -1746,6 +1746,7 @@ async def send_getlogin(data, base_url, token, release_version):
             hdrs['X-GA-SV'] = str(int(time.time()))
             hdrs['Authorization'] = f'Bearer {token}'
             hdrs['Host'] = _gl_host
+            hdrs['X-EP-Counter'] = '1'
             r = await client.post(url, headers=hdrs, data=data)
             if r.status_code == 200:
                 _HTTP_REL_OVERRIDE[_gl_host] = rver
@@ -1753,6 +1754,12 @@ async def send_getlogin(data, base_url, token, release_version):
             if r.status_code not in (401, 500) and 'PROTOCOL_NOT_AVAILABLE' not in (r.text or ''):
                 break
         if r is None or r.status_code != 200:
+            _bt = ''
+            try:
+                _bt = (r.text or '')[-120:].replace(chr(10), ' ')
+            except Exception:
+                pass
+            print_error(f"[GETLOGIN] HTTP {getattr(r, 'status_code', '?')} body={_bt}")
             return None
         c = r.content
         rp = thunderFF_pb2.GetLoginDataRes()
@@ -1784,7 +1791,8 @@ async def send_getlogin(data, base_url, token, release_version):
         except Exception:
             pass
         return (rp, dd)
-    except Exception:
+    except Exception as _e:
+        print_error(f'[GETLOGIN] exc {_e}')
         return None
 
 async def send_ping(account_id, token, release_version, ping_url=None):
