@@ -1673,7 +1673,12 @@ async def send_majorlogin(data, release_version, server_url):
             if r.status_code not in (401, 500) and 'PROTOCOL_NOT_AVAILABLE' not in (r.text or ''):
                 break
         if r is None or r.status_code != 200:
-            print_error(f"[MAJORLOGIN] HTTP {getattr(r, 'status_code', '?')}")
+            _bt = ''
+            try:
+                _bt = (r.text or '')[-160:].replace(chr(10), ' ')
+            except Exception:
+                pass
+            print_error(f"[MAJORLOGIN] HTTP {getattr(r, 'status_code', '?')} body={_bt}")
             return None
         c = r.content
         if _check_majorlogin_ban(None, c):
