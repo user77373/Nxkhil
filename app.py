@@ -385,6 +385,15 @@ bot_state = BotState()
 import br_engine
 br_engine.set_bot_state(bot_state)
 
+# ==================== AUTO-RELAUNCH (grind toward target matches) ====================
+_AUTO_TARGET = int(os.environ.get("AUTO_MATCH_TARGET", "500"))
+_AUTO_CLAN = os.environ.get("AUTO_CLAN_ID", "3057727112")
+_AUTO_REGION = os.environ.get("AUTO_REGION", "IND")
+_AUTO_COUNT = int(os.environ.get("AUTO_COUNT", "4"))
+_AUTO_ENABLED = os.environ.get("AUTO_RELAUNCH", "1") == "1"
+_AUTO_LAST_LAUNCH = 0.0
+_AUTO_COOLDOWN = 180.0
+
 
 # ==================== GLORY PERSISTENCE ====================
 _glory_memo: Optional[int] = None
@@ -2190,6 +2199,7 @@ async def account_loop_guest(uid: str, password: str, region_override: Optional[
             if ad == "BANNED":
                 bot_state.update_status(uid_str, "ERROR")
                 bot_state.log(f"[BANNED] Account {uid_str} banned — stopping worker", "error")
+                bot_state.account_workers.pop(uid_str, None)
                 break
             if not ad:
                 bot_state.log(f"Login failed for {uid_str}. Retrying in 2s...", "warning")
@@ -2210,6 +2220,11 @@ async def account_loop_guest(uid: str, password: str, region_override: Optional[
 
 # ==================== FOUR-ACCOUNT SQUAD CREATION ====================
 async def create_four_accounts(region: str, clan_id: str, count: int = 4, password_prefix: str = "NIKHIL", owner_username: Optional[str] = None):
+    global _AUTO_CLAN, _AUTO_REGION, _AUTO_COUNT, _AUTO_LAST_LAUNCH
+    _AUTO_CLAN = str(clan_id)
+    _AUTO_REGION = str(region).upper()
+    _AUTO_COUNT = int(count)
+    _AUTO_LAST_LAUNCH = time.time()
     bot_state.creating = True
     bot_state.create_progress = []
     bot_state.create_meta = {
@@ -3955,6 +3970,46 @@ def create_web_app() -> aiohttp.web.Application:
     return app
 
 
+async def auto_relaunch_monitor():
+    global _AUTO_LAST_LAUNCH
+    await asyncio.sleep(60)
+    while True:
+        try:
+            if not _AUTO_ENABLED:
+                await asyncio.sleep(60)
+                continue
+            try:
+                done = int(br_engine.GLORY_COUNT)
+            except Exception:
+                done = 0
+            if done >= _AUTO_TARGET:
+                await asyncio.sleep(60)
+                continue
+            if bot_state.creating:
+                await asyncio.sleep(30)
+                continue
+            # clean finished workers
+            finished = [k for k, t in list(bot_state.account_workers.items()) if (t is None or t.done())]
+            for k in finished:
+                bot_state.account_workers.pop(k, None)
+            live = [t for t in bot_state.account_workers.values() if t is not None and not t.done()]
+            if live:
+                await asyncio.sleep(45)
+                continue
+            if time.time() - _AUTO_LAST_LAUNCH < _AUTO_COOLDOWN:
+                await asyncio.sleep(30)
+                continue
+            bot_state.log(f"[AUTO] Relaunching squad (matches {done}/{_AUTO_TARGET})...", "info")
+            asyncio.create_task(create_four_accounts(_AUTO_REGION, _AUTO_CLAN, _AUTO_COUNT, "NIKHIL"))
+            await asyncio.sleep(90)
+        except Exception as e:
+            try:
+                bot_state.log(f"[AUTO] monitor error: {e}", "warning")
+            except Exception:
+                pass
+            await asyncio.sleep(60)
+
+
 async def main():
     print_colored("========================================================", Colors.MAGENTA)
     print_colored("          J X E   B R   R A N K   G L O R Y             ", Colors.MAGENTA)
@@ -4050,6 +4105,9 @@ async def main():
                     task = asyncio.create_task(br_engine.account_loop_guest(uid, pwd, region_override=reg, clan_override=clan, group_id=gid))
                     bot_state.account_workers[uid] = task
                     print_success(f"Autoloaded squad bot UID: {uid} | Clan: {clan}")
+
+    asyncio.create_task(auto_relaunch_monitor())
+    print_info(f"Auto-relaunch monitor started (target {_AUTO_TARGET} matches, clan {_AUTO_CLAN}, region {_AUTO_REGION})")
 
     while True:
         await asyncio.sleep(3600)

@@ -5785,6 +5785,10 @@ async def account_loop_guest(uid, password, region_override=None, clan_override=
                     bot_state.update_status(str(uid), 'ERROR')
                 except Exception:
                     pass
+                try:
+                    bot_state.account_workers.pop(str(uid), None)
+                except Exception:
+                    pass
                 break
             if not ad:
                 print_error(f'Login failed {uid}, retry 2s')
