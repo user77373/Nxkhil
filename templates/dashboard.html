@@ -2119,8 +2119,8 @@ function renderFundInfo(d){
     const minAmt = Math.max(1, parseInt(d.min_amount, 10) || 1);
     _fundRate = rate; _fundMin = minAmt;
     const amtEl = document.getElementById("fund-amount");
-    if(amtEl){ amtEl.min = minAmt; if((parseInt(amtEl.value, 10) || 0) < minAmt) amtEl.value = Math.max(minAmt, parseInt(st.price, 10) || minAmt); }
     const r4 = Math.round(rate * 400) / 100, r8 = Math.round(rate * 800) / 100;
+    if(amtEl){ amtEl.min = minAmt; if((parseInt(amtEl.value, 10) || 0) < minAmt) amtEl.value = Math.max(minAmt, r4); }
     const plan = `\u20b9${r4} = 4 credits \u00b7 \u20b9${r8} = 8 credits \u00b7 minimum \u20b9${minAmt}`;
     const planEl = document.getElementById("fund-plan");
     if(planEl) planEl.innerText = plan;
@@ -2139,16 +2139,16 @@ function renderFundInfo(d){
     const manualBlock = document.getElementById("fund-manual-block");
     if(manualBlock) manualBlock.style.display = fpOn ? "none" : "block";
     const fpText = document.getElementById("fund-fp-text");
-    if(fpText) fpText.innerText = `Pay \u20b9${st.price} \u00b7 get ${st.credits} credits`;
+    if(fpText) fpText.innerText = `Pay \u20b9${r4} \u00b7 get 4 credits`;
     const upi = document.getElementById("fund-upi");
     if(upi) upi.value = st.upi_id || "";
     const pay = document.getElementById("fund-pay-link");
     const payTxt = document.getElementById("fund-pay-text");
     if(pay){
         if(st.upi_id){
-            pay.href = `upi://pay?pa=${encodeURIComponent(st.upi_id)}&pn=${encodeURIComponent(st.payee||"NXKHIL GLORY")}&am=${encodeURIComponent(st.price||0)}&cu=INR&tn=${encodeURIComponent("NXKHIL " + (st.credits||4) + " credits")}`;
+            pay.href = `upi://pay?pa=${encodeURIComponent(st.upi_id)}&pn=${encodeURIComponent(st.payee||"NXKHIL GLORY")}&am=${encodeURIComponent(r4)}&cu=INR&tn=${encodeURIComponent("NXKHIL 4 credits")}`;
             pay.classList.remove("insufficient");
-            payTxt.innerText = `Pay \u20b9${st.price} now`;
+            payTxt.innerText = `Pay \u20b9${r4} now`;
         } else {
             pay.removeAttribute("href");
             pay.classList.add("insufficient");

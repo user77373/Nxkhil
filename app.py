@@ -135,6 +135,19 @@ def fund_settings():
         s["fampay_enabled"] = True
         s["fampay_restored"] = True
         save_json("fund.json", s)
+    # One price only: credit_rate = rupees for 1 credit. Pack price is always rate * 4.
+    rate = _fund_rate(s)
+    want_credits = 4
+    want_price = round(rate * want_credits, 2)
+    changed = False
+    if float(s.get("credit_rate") or 0) != rate:
+        s["credit_rate"] = rate; changed = True
+    if int(float(s.get("credits") or 0)) != want_credits:
+        s["credits"] = want_credits; changed = True
+    if float(s.get("price") or 0) != want_price:
+        s["price"] = want_price; changed = True
+    if changed:
+        save_json("fund.json", s)
     return s
 
 
@@ -1483,7 +1496,7 @@ async def api_fund_fg_create(request):
     b = await _body(request)
     raw_amount = b.get("amount")
     if raw_amount is None or str(raw_amount).strip() == "":
-        amount = int(st.get("price") or 50)
+        amount = int(round(_fund_rate(st) * 4))
     else:
         try:
             amount = int(float(raw_amount))
@@ -1876,10 +1889,29 @@ async def api_admin_fund_settings(request):
         return _error("Admin only", status=401)
     f = fund_settings()
     b = await _body(request)
-    for key in ("credits", "price", "upi_id", "payee", "note", "credit_rate", "min_amount",
-                "fampay_api", "fampay_url", "fampay_enabled", "fampay_gateway"):
+    for key in ("upi_id", "payee", "note", "min_amount",
+                "fampay_api", "fampay_url", "fampay_enabled"):
         if key in b and b[key] is not None:
             f[key] = b[key]
+    new_rate = 0.0
+    try:
+        new_rate = float(b.get("credit_rate") or 0)
+    except (TypeError, ValueError):
+        new_rate = 0.0
+    if new_rate <= 0 and b.get("price") and b.get("credits"):
+        try:
+            new_rate = float(b.get("price")) / max(1.0, float(b.get("credits")))
+        except (TypeError, ValueError):
+            new_rate = 0.0
+    if new_rate > 0:
+        f["credit_rate"] = round(new_rate, 2)
+    f["credit_rate"] = _fund_rate(f)
+    f["credits"] = 4
+    f["price"] = round(f["credit_rate"] * 4, 2)
+    try:
+        f["min_amount"] = max(1, int(float(f.get("min_amount") or 1)))
+    except (TypeError, ValueError):
+        f["min_amount"] = 1
     if not str(f.get("fampay_api") or "").strip():
         f["fampay_api"] = DEFAULT_FAMPAY_KEY
     if not str(f.get("fampay_url") or "").strip():
@@ -1898,16 +1930,15 @@ async def api_admin_fund_action(request):
     action = str(b.get("action") or "")
     reqs = load_json("fund_requests.json", [])
     f = fund_settings()
-    rate = float(f.get("credit_rate") or 0) or (float(f.get("price", 50)) / max(1, int(f.get("credits", 4))))
     for r in reqs:
         if r.get("id") != rid or r.get("status") != "pending":
             continue
         if action == "approve":
-            credits = max(1, int(round(float(r.get("amount", 0)) * rate)))
             users = load_users()
             u = users.get(r.get("username"))
             if not u:
                 return _error("User not found")
+            credits = max(1, int(round(float(r.get("amount", 0)) / _user_rate(u, f))))
             u["credits"] = int(u.get("credits", 0) or 0) + credits
             users[u["username"]] = u
             save_users(users)
